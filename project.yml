@@ -1,0 +1,94 @@
+# XcodeGen の設定。変更したら `xcodegen generate` で PlanShift.xcodeproj を作り直す。
+name: PlanShift
+options:
+  bundleIdPrefix: com.ryosuketakaoka.MyStudyApp.v2
+  developmentLanguage: ja
+  deploymentTarget:
+    iOS: "18.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    TARGETED_DEVICE_FAMILY: "1,2"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+targets:
+  PlanShift:
+    type: application
+    platform: iOS
+    sources:
+      - App
+      - Shared
+    dependencies:
+      - target: PlanShiftLive
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ryosuketakaoka.MyStudyApp.v2
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    entitlements:
+      path: App/PlanShift.entitlements
+      properties:
+        com.apple.developer.applesignin: [Default]
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: MyStudyApp
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UIUserInterfaceStyle: Dark
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        NSSupportsLiveActivities: true
+        NSCalendarsFullAccessUsageDescription: 今日の予定を読みこんで、1日が終わる時刻を計算するために使います。カレンダーの中身は書きかえません。
+        ITSAppUsesNonExemptEncryption: false
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+  PlanShiftLive:
+    type: app-extension
+    platform: iOS
+    sources:
+      - LiveActivity
+      - Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.ryosuketakaoka.MyStudyApp.v2.Live
+    info:
+      path: LiveActivity/Info.plist
+      properties:
+        CFBundleDisplayName: MyStudyApp
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+  PlanShiftTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: PlanShift
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.ryosuketakaoka.MyStudyApp.v2.Tests
+  PlanShiftUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: PlanShift
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.ryosuketakaoka.MyStudyApp.v2.UITests
+schemes:
+  PlanShift:
+    build:
+      targets:
+        PlanShift: all
+    test:
+      targets: [PlanShiftTests, PlanShiftUITests]

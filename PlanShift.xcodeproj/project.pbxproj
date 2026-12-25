@@ -1,0 +1,737 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		1139006A54619603844A5357 /* TodayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA3CECD5BCE2D9C391E3A041 /* TodayView.swift */; };
+		1A716914B804A42E1F52CE8F /* TimerActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55C347B4080E815DD61140FB /* TimerActivityAttributes.swift */; };
+		1FC7E42DBDCBF6468EAF04BB /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8526860D72EE889907B78AA /* Models.swift */; };
+		1FEF341E0AE969DE715576CA /* Services.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2D7300D8F00E75C4BFF5565 /* Services.swift */; };
+		2E7E215BC0CDF23993461231 /* Design.swift in Sources */ = {isa = PBXBuildFile; fileRef = 231D1AB15829AE1980DC45B0 /* Design.swift */; };
+		2F42F7944AAA09DA7758C6E2 /* WeekView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B64AE3689AD39BA462591360 /* WeekView.swift */; };
+		325EBAD405303C9DE635C56B /* ScheduleStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F399174BEBD3905C736536A7 /* ScheduleStore.swift */; };
+		3C9030CD840B93EB0B1C1BA6 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE3E659D62397AFCCD4E237D /* AppModel.swift */; };
+		441D98162EB7DEDDEDBC6D08 /* Demo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 523ACBD3A5C2F984E8D0162B /* Demo.swift */; };
+		4A605BBB722CD55FB8E11C56 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA08501B3A5A820F76B14358 /* SettingsView.swift */; };
+		50CD1A0A67E6108BE0442455 /* TimerLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = D799F1806F3B3501F2B9959B /* TimerLiveActivity.swift */; };
+		562E8ED897B998BD0079CA0C /* DayTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97C941B27DC615343A8FE78C /* DayTimeline.swift */; };
+		5B78188C2EE05B55F116A3F8 /* ScheduleEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41A26B8B97EBEF04EA8A81F2 /* ScheduleEngineTests.swift */; };
+		6A7D2539D6E75A3C17AE22BA /* MainFlowUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 969B4C659D602923E6B4EDB4 /* MainFlowUITests.swift */; };
+		76C28D4C2365E08ABBD570FC /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 546EDB51B4F0F4FD34C4E228 /* OnboardingView.swift */; };
+		8234957209C59EA8CE45FD21 /* Design.swift in Sources */ = {isa = PBXBuildFile; fileRef = 231D1AB15829AE1980DC45B0 /* Design.swift */; };
+		825CE8E5F5C50002F80E0D1E /* PlanShiftLive.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 00A1C21F962CFDD9C6904FF5 /* PlanShiftLive.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		8FC0D0E68DB5108B1F581AEC /* TimerScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE2D2666A6453CB5F85DADCA /* TimerScreen.swift */; };
+		973AB7E3793695C47B409D92 /* PlanShiftApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9EA704FC99E81EA42B2BD08 /* PlanShiftApp.swift */; };
+		9A03EAE166F05382A547EE19 /* TimerActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55C347B4080E815DD61140FB /* TimerActivityAttributes.swift */; };
+		9C0D16F2C9291A4AD04A65CE /* SimulatorCalendarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90A37400B20DA6017B27B700 /* SimulatorCalendarTests.swift */; };
+		B80F441487B85A41AC7B4D21 /* CalendarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8E003C761FA76F5EC0546E2 /* CalendarView.swift */; };
+		BB6FA0246E07556FEA43EC95 /* Dates.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CF5310FC9F56E6009CE2BAD /* Dates.swift */; };
+		D1C502CDFA74589FE6FEDDA2 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2983E491525504FD78B40D7 /* Components.swift */; };
+		D450C910358794BF6090ACC6 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 081F0CA83675A49C51E9179F /* Assets.xcassets */; };
+		D55BCAEED01B5112E0DE4CF1 /* WrapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF390881302B99E077DC4633 /* WrapView.swift */; };
+		DED1704C9117E8B555AFACF0 /* ScheduleEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08D35226D8DA51C588C9EA10 /* ScheduleEngine.swift */; };
+		F3DED37B47AD1EE24EC9A862 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = E92A5BE6F52217602A548E5B /* PrivacyInfo.xcprivacy */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		105F977D0A4257715D8E6CD7 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 4C5242420F93D88C2A7C4441 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E63B12EDF48E56E656148234;
+			remoteInfo = PlanShift;
+		};
+		7A0541909E4FA0EBF2ACF866 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 4C5242420F93D88C2A7C4441 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E63B12EDF48E56E656148234;
+			remoteInfo = PlanShift;
+		};
+		9A7EBB7C651A3D741A969025 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 4C5242420F93D88C2A7C4441 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7538963F39831E7D49D320BC;
+			remoteInfo = PlanShiftLive;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		494F8733CF9FCCD9ED87BD5A /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				825CE8E5F5C50002F80E0D1E /* PlanShiftLive.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		00A1C21F962CFDD9C6904FF5 /* PlanShiftLive.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = PlanShiftLive.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		081F0CA83675A49C51E9179F /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		08D35226D8DA51C588C9EA10 /* ScheduleEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleEngine.swift; sourceTree = "<group>"; };
+		231D1AB15829AE1980DC45B0 /* Design.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Design.swift; sourceTree = "<group>"; };
+		2CF5310FC9F56E6009CE2BAD /* Dates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dates.swift; sourceTree = "<group>"; };
+		31057E49A1A632D71F1CDA0A /* PlanShift.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PlanShift.entitlements; sourceTree = "<group>"; };
+		41A26B8B97EBEF04EA8A81F2 /* ScheduleEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleEngineTests.swift; sourceTree = "<group>"; };
+		523ACBD3A5C2F984E8D0162B /* Demo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Demo.swift; sourceTree = "<group>"; };
+		546EDB51B4F0F4FD34C4E228 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
+		55C347B4080E815DD61140FB /* TimerActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimerActivityAttributes.swift; sourceTree = "<group>"; };
+		6D428780047F6DF6D762ED73 /* PlanShift.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = PlanShift.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		7C3E2244627C8DDC612D9B27 /* PlanShiftUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = PlanShiftUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		850981BFE25E7EFA3AF129E0 /* PlanShiftTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = PlanShiftTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		90A37400B20DA6017B27B700 /* SimulatorCalendarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimulatorCalendarTests.swift; sourceTree = "<group>"; };
+		969B4C659D602923E6B4EDB4 /* MainFlowUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainFlowUITests.swift; sourceTree = "<group>"; };
+		97C941B27DC615343A8FE78C /* DayTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayTimeline.swift; sourceTree = "<group>"; };
+		A28C6524DEC47AB7E49389A6 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		A9EA704FC99E81EA42B2BD08 /* PlanShiftApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanShiftApp.swift; sourceTree = "<group>"; };
+		AE2D2666A6453CB5F85DADCA /* TimerScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimerScreen.swift; sourceTree = "<group>"; };
+		B64AE3689AD39BA462591360 /* WeekView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekView.swift; sourceTree = "<group>"; };
+		B8526860D72EE889907B78AA /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		BA08501B3A5A820F76B14358 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		BE3E659D62397AFCCD4E237D /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		C126F79C950F9AFCC8877725 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		C2983E491525504FD78B40D7 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		C8E003C761FA76F5EC0546E2 /* CalendarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarView.swift; sourceTree = "<group>"; };
+		D799F1806F3B3501F2B9959B /* TimerLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimerLiveActivity.swift; sourceTree = "<group>"; };
+		E2D7300D8F00E75C4BFF5565 /* Services.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services.swift; sourceTree = "<group>"; };
+		E92A5BE6F52217602A548E5B /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		EA3CECD5BCE2D9C391E3A041 /* TodayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayView.swift; sourceTree = "<group>"; };
+		EF390881302B99E077DC4633 /* WrapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WrapView.swift; sourceTree = "<group>"; };
+		F399174BEBD3905C736536A7 /* ScheduleStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleStore.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		29947DE62E5A83784A320416 /* UITests */ = {
+			isa = PBXGroup;
+			children = (
+				969B4C659D602923E6B4EDB4 /* MainFlowUITests.swift */,
+			);
+			path = UITests;
+			sourceTree = "<group>";
+		};
+		3DB151E7F3FF358C6FE55128 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				081F0CA83675A49C51E9179F /* Assets.xcassets */,
+				C126F79C950F9AFCC8877725 /* Info.plist */,
+				31057E49A1A632D71F1CDA0A /* PlanShift.entitlements */,
+				A9EA704FC99E81EA42B2BD08 /* PlanShiftApp.swift */,
+				E92A5BE6F52217602A548E5B /* PrivacyInfo.xcprivacy */,
+				B68240EEA959B2968F4C10DF /* Core */,
+				59232AE5C98E5738947BAA9E /* Views */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		59232AE5C98E5738947BAA9E /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				C8E003C761FA76F5EC0546E2 /* CalendarView.swift */,
+				C2983E491525504FD78B40D7 /* Components.swift */,
+				97C941B27DC615343A8FE78C /* DayTimeline.swift */,
+				546EDB51B4F0F4FD34C4E228 /* OnboardingView.swift */,
+				BA08501B3A5A820F76B14358 /* SettingsView.swift */,
+				AE2D2666A6453CB5F85DADCA /* TimerScreen.swift */,
+				EA3CECD5BCE2D9C391E3A041 /* TodayView.swift */,
+				B64AE3689AD39BA462591360 /* WeekView.swift */,
+				EF390881302B99E077DC4633 /* WrapView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		5B7D6C25C02CC5EC5CCE9BFA /* LiveActivity */ = {
+			isa = PBXGroup;
+			children = (
+				A28C6524DEC47AB7E49389A6 /* Info.plist */,
+				D799F1806F3B3501F2B9959B /* TimerLiveActivity.swift */,
+			);
+			path = LiveActivity;
+			sourceTree = "<group>";
+		};
+		5CB36A8A516D7DF091033809 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				6D428780047F6DF6D762ED73 /* PlanShift.app */,
+				00A1C21F962CFDD9C6904FF5 /* PlanShiftLive.appex */,
+				850981BFE25E7EFA3AF129E0 /* PlanShiftTests.xctest */,
+				7C3E2244627C8DDC612D9B27 /* PlanShiftUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		64DCAAF92547EADCB106311C /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				231D1AB15829AE1980DC45B0 /* Design.swift */,
+				55C347B4080E815DD61140FB /* TimerActivityAttributes.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		71EF49BF74016BB5E0B629A3 = {
+			isa = PBXGroup;
+			children = (
+				3DB151E7F3FF358C6FE55128 /* App */,
+				5B7D6C25C02CC5EC5CCE9BFA /* LiveActivity */,
+				64DCAAF92547EADCB106311C /* Shared */,
+				EB3F1E6856E76F2FF97819BD /* Tests */,
+				29947DE62E5A83784A320416 /* UITests */,
+				5CB36A8A516D7DF091033809 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		B68240EEA959B2968F4C10DF /* Core */ = {
+			isa = PBXGroup;
+			children = (
+				BE3E659D62397AFCCD4E237D /* AppModel.swift */,
+				2CF5310FC9F56E6009CE2BAD /* Dates.swift */,
+				523ACBD3A5C2F984E8D0162B /* Demo.swift */,
+				B8526860D72EE889907B78AA /* Models.swift */,
+				08D35226D8DA51C588C9EA10 /* ScheduleEngine.swift */,
+				F399174BEBD3905C736536A7 /* ScheduleStore.swift */,
+				E2D7300D8F00E75C4BFF5565 /* Services.swift */,
+			);
+			path = Core;
+			sourceTree = "<group>";
+		};
+		EB3F1E6856E76F2FF97819BD /* Tests */ = {
+			isa = PBXGroup;
+			children = (
+				41A26B8B97EBEF04EA8A81F2 /* ScheduleEngineTests.swift */,
+				90A37400B20DA6017B27B700 /* SimulatorCalendarTests.swift */,
+			);
+			path = Tests;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		64806F6F2AA236BADE848554 /* PlanShiftUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 533FA3AD1B583548B9F60D50 /* Build configuration list for PBXNativeTarget "PlanShiftUITests" */;
+			buildPhases = (
+				E5737F7FFEAEA0B84532B0C1 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				E1E099682C5B114DECF51686 /* PBXTargetDependency */,
+			);
+			name = PlanShiftUITests;
+			packageProductDependencies = (
+			);
+			productName = PlanShiftUITests;
+			productReference = 7C3E2244627C8DDC612D9B27 /* PlanShiftUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		7538963F39831E7D49D320BC /* PlanShiftLive */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 999F633D51C1B1E99297AC73 /* Build configuration list for PBXNativeTarget "PlanShiftLive" */;
+			buildPhases = (
+				921D372AEB8C073A72AAF35C /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = PlanShiftLive;
+			packageProductDependencies = (
+			);
+			productName = PlanShiftLive;
+			productReference = 00A1C21F962CFDD9C6904FF5 /* PlanShiftLive.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		E63B12EDF48E56E656148234 /* PlanShift */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4355BFB8CC7149248B9023AB /* Build configuration list for PBXNativeTarget "PlanShift" */;
+			buildPhases = (
+				2A8502126D9982F2058CBDD4 /* Sources */,
+				CC29C3861DB2C4F3A31779B4 /* Resources */,
+				494F8733CF9FCCD9ED87BD5A /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				BCE861D6D1703DFE77BDF89C /* PBXTargetDependency */,
+			);
+			name = PlanShift;
+			packageProductDependencies = (
+			);
+			productName = PlanShift;
+			productReference = 6D428780047F6DF6D762ED73 /* PlanShift.app */;
+			productType = "com.apple.product-type.application";
+		};
+		E725A26792F658BEE6D01725 /* PlanShiftTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0A9F91762E5E0B37D63B78A6 /* Build configuration list for PBXNativeTarget "PlanShiftTests" */;
+			buildPhases = (
+				E98063C5A72F190CED01847C /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				973EE61BE75A849AA825355E /* PBXTargetDependency */,
+			);
+			name = PlanShiftTests;
+			packageProductDependencies = (
+			);
+			productName = PlanShiftTests;
+			productReference = 850981BFE25E7EFA3AF129E0 /* PlanShiftTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		4C5242420F93D88C2A7C4441 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					64806F6F2AA236BADE848554 = {
+						ProvisioningStyle = Automatic;
+						TestTargetID = E63B12EDF48E56E656148234;
+					};
+					7538963F39831E7D49D320BC = {
+						ProvisioningStyle = Automatic;
+					};
+					E63B12EDF48E56E656148234 = {
+						ProvisioningStyle = Automatic;
+					};
+					E725A26792F658BEE6D01725 = {
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = AE48BC5880090CB56E54C666 /* Build configuration list for PBXProject "PlanShift" */;
+			developmentRegion = ja;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				ja,
+			);
+			mainGroup = 71EF49BF74016BB5E0B629A3;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 5CB36A8A516D7DF091033809 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				E63B12EDF48E56E656148234 /* PlanShift */,
+				7538963F39831E7D49D320BC /* PlanShiftLive */,
+				E725A26792F658BEE6D01725 /* PlanShiftTests */,
+				64806F6F2AA236BADE848554 /* PlanShiftUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		CC29C3861DB2C4F3A31779B4 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D450C910358794BF6090ACC6 /* Assets.xcassets in Resources */,
+				F3DED37B47AD1EE24EC9A862 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		2A8502126D9982F2058CBDD4 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3C9030CD840B93EB0B1C1BA6 /* AppModel.swift in Sources */,
+				B80F441487B85A41AC7B4D21 /* CalendarView.swift in Sources */,
+				D1C502CDFA74589FE6FEDDA2 /* Components.swift in Sources */,
+				BB6FA0246E07556FEA43EC95 /* Dates.swift in Sources */,
+				562E8ED897B998BD0079CA0C /* DayTimeline.swift in Sources */,
+				441D98162EB7DEDDEDBC6D08 /* Demo.swift in Sources */,
+				8234957209C59EA8CE45FD21 /* Design.swift in Sources */,
+				1FC7E42DBDCBF6468EAF04BB /* Models.swift in Sources */,
+				76C28D4C2365E08ABBD570FC /* OnboardingView.swift in Sources */,
+				973AB7E3793695C47B409D92 /* PlanShiftApp.swift in Sources */,
+				DED1704C9117E8B555AFACF0 /* ScheduleEngine.swift in Sources */,
+				325EBAD405303C9DE635C56B /* ScheduleStore.swift in Sources */,
+				1FEF341E0AE969DE715576CA /* Services.swift in Sources */,
+				4A605BBB722CD55FB8E11C56 /* SettingsView.swift in Sources */,
+				9A03EAE166F05382A547EE19 /* TimerActivityAttributes.swift in Sources */,
+				8FC0D0E68DB5108B1F581AEC /* TimerScreen.swift in Sources */,
+				1139006A54619603844A5357 /* TodayView.swift in Sources */,
+				2F42F7944AAA09DA7758C6E2 /* WeekView.swift in Sources */,
+				D55BCAEED01B5112E0DE4CF1 /* WrapView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		921D372AEB8C073A72AAF35C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				2E7E215BC0CDF23993461231 /* Design.swift in Sources */,
+				1A716914B804A42E1F52CE8F /* TimerActivityAttributes.swift in Sources */,
+				50CD1A0A67E6108BE0442455 /* TimerLiveActivity.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E5737F7FFEAEA0B84532B0C1 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6A7D2539D6E75A3C17AE22BA /* MainFlowUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E98063C5A72F190CED01847C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5B78188C2EE05B55F116A3F8 /* ScheduleEngineTests.swift in Sources */,
+				9C0D16F2C9291A4AD04A65CE /* SimulatorCalendarTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		973EE61BE75A849AA825355E /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E63B12EDF48E56E656148234 /* PlanShift */;
+			targetProxy = 105F977D0A4257715D8E6CD7 /* PBXContainerItemProxy */;
+		};
+		BCE861D6D1703DFE77BDF89C /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 7538963F39831E7D49D320BC /* PlanShiftLive */;
+			targetProxy = 9A7EBB7C651A3D741A969025 /* PBXContainerItemProxy */;
+		};
+		E1E099682C5B114DECF51686 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E63B12EDF48E56E656148234 /* PlanShift */;
+			targetProxy = 7A0541909E4FA0EBF2ACF866 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		3FB02DBD45103F1139BDB2DF /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.ryosuketakaoka.MyStudyApp.v2.Tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/PlanShift.app/PlanShift";
+			};
+			name = Debug;
+		};
+		5CA0A96D039D6B6A707C01F1 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.ryosuketakaoka.MyStudyApp.v2.UITests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = PlanShift;
+			};
+			name = Debug;
+		};
+		8B722B4958A2FE34E6B933AA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		8F2E9A9F70066382B6482E48 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				INFOPLIST_FILE = LiveActivity/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.ryosuketakaoka.MyStudyApp.v2.Live;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		96A6B8467657E06CC6EEE7A9 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.ryosuketakaoka.MyStudyApp.v2.UITests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = PlanShift;
+			};
+			name = Release;
+		};
+		BBFDF28987F5E4A79E26BC2F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		CDAEB431DC1607551BC578CB /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/PlanShift.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.ryosuketakaoka.MyStudyApp.v2;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		E87D4BD682A02BE56CDBBC68 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.ryosuketakaoka.MyStudyApp.v2.Tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/PlanShift.app/PlanShift";
+			};
+			name = Release;
+		};
+		FB41D50E5DE5C062FC899039 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/PlanShift.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.ryosuketakaoka.MyStudyApp.v2;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		FE9E4BD0C55BA76E8D1AFE5E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				INFOPLIST_FILE = LiveActivity/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.ryosuketakaoka.MyStudyApp.v2.Live;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		0A9F91762E5E0B37D63B78A6 /* Build configuration list for PBXNativeTarget "PlanShiftTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3FB02DBD45103F1139BDB2DF /* Debug */,
+				E87D4BD682A02BE56CDBBC68 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		4355BFB8CC7149248B9023AB /* Build configuration list for PBXNativeTarget "PlanShift" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FB41D50E5DE5C062FC899039 /* Debug */,
+				CDAEB431DC1607551BC578CB /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		533FA3AD1B583548B9F60D50 /* Build configuration list for PBXNativeTarget "PlanShiftUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5CA0A96D039D6B6A707C01F1 /* Debug */,
+				96A6B8467657E06CC6EEE7A9 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		999F633D51C1B1E99297AC73 /* Build configuration list for PBXNativeTarget "PlanShiftLive" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FE9E4BD0C55BA76E8D1AFE5E /* Debug */,
+				8F2E9A9F70066382B6482E48 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		AE48BC5880090CB56E54C666 /* Build configuration list for PBXProject "PlanShift" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8B722B4958A2FE34E6B933AA /* Debug */,
+				BBFDF28987F5E4A79E26BC2F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 4C5242420F93D88C2A7C4441 /* Project object */;
+}

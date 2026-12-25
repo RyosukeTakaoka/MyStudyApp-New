@@ -1,0 +1,186 @@
+import XCTest
+
+/// いちばん大事な道を、シミュレータで本当に指を動かして確かめる。
+@MainActor
+final class MainFlowUITests: XCTestCase {
+    override func setUp() async throws { continueAfterFailure = false }
+
+    private func launch(_ screen: String, now: String = "11:40") -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-screen", screen, "-now", now]
+        app.launch()
+        return app
+    }
+
+    private func snapshot(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    func testDraggingAPlanMovesTheEndOfTheDay() {
+        let app = launch("day", now: "12:30")
+        let plan = app.descendants(matching: .any)["plan-資料づくり"].firstMatch
+        XCTAssertTrue(plan.waitForExistence(timeout: 10))
+        sleep(4)
+        let from = plan.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        // 1時間 = 120pt なので、60pt 下げると30分うしろ
+        from.press(forDuration: 0.5, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 60)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        let end = app.descendants(matching: .any)["shiftedEnd"].firstMatch
+        XCTAssertTrue(end.waitForExistence(timeout: 3))
+        XCTAssertEqual(end.label, "22:35")
+        sleep(1)
+        snapshot("shifted")
+
+        app.buttons["もどす"].tap()
+        app.buttons["今日"].firstMatch.tap()
+        let today = app.descendants(matching: .any)["endTime"].firstMatch
+        XCTAssertTrue(today.waitForExistence(timeout: 5))
+        XCTAssertEqual(today.label, "22:05")
+    }
+
+    func testTimerStartsAndFinishes() {
+        let app = launch("timer", now: "13:30")
+        let start = app.buttons["startTimer"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        sleep(3)
+        start.tap()
+        XCTAssertTrue(app.staticTexts["countdown"].waitForExistence(timeout: 5))
+        sleep(3)
+        XCTAssertTrue(app.staticTexts["countdown"].label.hasPrefix("59:"))
+        snapshot("timer")
+        app.buttons["finishTimer"].tap()
+        XCTAssertTrue(app.staticTexts["できた"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    func testMonthDayOpensTheDayScreen() {
+        let app = launch("month")
+        sleep(4)
+        XCTAssertTrue(app.buttons["month-1"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["month-2"].exists)
+        let day = Calendar.current.component(.day, from: Date())
+        let cell = app.buttons["month-\(day)"]
+        XCTAssertTrue(cell.waitForExistence(timeout: 5))
+        cell.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["plan-資料づくり"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    func testOnboardingWithoutAISkipsTheConnectionPages() {
+        let app = launch("onboarding")
+        let next = app.buttons["onboardingNext"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        sleep(5)
+        snapshot("onboarding-1")
+        next.tap()
+        next.tap()
+        XCTAssertFalse(next.isEnabled)
+        app.buttons["あとでつなぐ"].tap()
+        next.tap()
+        XCTAssertTrue(app.staticTexts["使うものだけオン"].waitForExistence(timeout: 3))
+        next.tap()
+        XCTAssertTrue(app.staticTexts["今日の予定はまだありません"].waitForExistence(timeout: 5))
+    }
+
+    func testDeletingTheAccountReturnsToTheFirstScreen() {
+        let app = launch("today")
+        let settings = app.buttons["設定"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 10))
+        sleep(4)
+        settings.tap()
+        let link = app.buttons["accountLink"]
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        while !link.isHittable { app.swipeUp() }
+        link.tap()
+        app.buttons["deleteAccount"].tap()
+        app.alerts.buttons["削除する"].tap()
+        XCTAssertTrue(app.buttons["ログインしないで使う"].waitForExistence(timeout: 5))
+    }
+
+    /// タイマーを始めてホームへ出ると、アイランドとロック画面に残り時間が出る
+    func testLiveActivityShowsOutsideTheApp() {
+        let app = launch("timer", now: "13:30")
+        XCTAssertTrue(app.buttons["startTimer"].waitForExistence(timeout: 10))
+        sleep(3)
+        app.buttons["startTimer"].tap()
+        sleep(4)
+        snapshot("running")
+        XCUIDevice.shared.press(.home)
+        sleep(3)
+        snapshot("island")
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        XCUIDevice.shared.perform(NSSelectorFromString("pressLockButton"))
+        sleep(2)
+        XCUIDevice.shared.press(.home)
+        sleep(3)
+        snapshot("lock")
+        XCTAssertTrue(springboard.staticTexts["資料づくり"].firstMatch.exists)
+    }
+
+    /// 見た目を確かめるための撮影
+    func testPhotographTheOtherPages() {
+        var app = launch("onboarding")
+        let next = app.buttons["onboardingNext"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        sleep(4)
+        next.tap(); sleep(1); snapshot("step2")
+        next.tap(); sleep(1); snapshot("step3")
+        app.buttons["Claude"].firstMatch.tap()
+        next.tap(); sleep(1); snapshot("step4")
+        next.tap(); sleep(1); snapshot("step5")
+        next.tap(); sleep(4); snapshot("step6")
+        next.tap(); sleep(1); snapshot("step7")
+
+        app = launch("today")
+        sleep(4)
+        app.buttons["設定"].tap(); sleep(1); snapshot("settings")
+        app = launch("day", now: "12:30")
+        sleep(4)
+        app.descendants(matching: .any)["plan-資料づくり"].firstMatch.tap(); sleep(1); snapshot("editor")
+    }
+
+    /// 見本データなし。入れたばかりのアプリで、iPhoneのカレンダーから終わる時刻が出るまで。
+    /// SimulatorCalendarTests で予定を入れてから、アプリを消した状態で動かす。
+    func testFreshInstallReadsTheCalendar() throws {
+        let app = XCUIApplication()
+        app.resetAuthorizationStatus(for: .calendar)
+        app.launch()
+        let began = Date()
+        let skipLogin = app.buttons["ログインしないで使う"]
+        try XCTSkipUnless(skipLogin.waitForExistence(timeout: 8), "はじめての起動ではない")
+        skipLogin.tap()
+        app.buttons["とばす"].tap()
+        let read = app.buttons["iPhoneのカレンダーから読みこむ"]
+        XCTAssertTrue(read.waitForExistence(timeout: 5))
+        snapshot("empty")
+        read.tap()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.buttons["フルアクセスを許可"].firstMatch
+        XCTAssertTrue(allow.waitForExistence(timeout: 5))
+        snapshot("permission")
+        allow.tap()
+        let end = app.descendants(matching: .any)["endTime"].firstMatch
+        XCTAssertTrue(end.waitForExistence(timeout: 5))
+        XCTAssertEqual(end.label, "22:05")
+        print("終わる時刻が出るまで: \(Int(Date().timeIntervalSince(began)))秒")
+        sleep(3)
+        snapshot("calendarRead")
+        // アプリを閉じて開きなおしても残っている
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(end.waitForExistence(timeout: 8))
+        XCTAssertEqual(end.label, "22:05")
+    }
+
+    /// iPad の横向きの撮影（左7：右3）
+    func testPhotographIPadLandscape() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        for (screen, now) in [("login", "11:40"), ("today", "11:40"), ("day", "12:30"), ("month", "11:40"), ("week", "11:40"), ("timer", "13:30"), ("wrap", "22:05")] {
+            let app = launch(screen, now: now)
+            sleep(6)
+            if screen == "timer" { app.buttons["startTimer"].tap(); sleep(4) }
+            snapshot("pad-\(screen)")
+        }
+    }
+}

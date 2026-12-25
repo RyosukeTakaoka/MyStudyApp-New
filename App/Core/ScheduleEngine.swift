@@ -1,0 +1,113 @@
+import Foundation
+
+/// 予定1つぶんの、計算に必要な部分だけを取り出したもの。
+struct Slot: Identifiable, Equatable {
+    let id: UUID
+    var start: Date
+    var end: Date
+    /// まだ始めていない予定だけが、ずらしたり押されたりする。
+    var isPending: Bool
+
+    var duration: TimeInterval { end.timeIntervalSince(start) }
+}
+
+struct PlanStats: Equatable {
+    var planned: TimeInterval = 0
+    var actual: TimeInterval = 0
+    /// 予定の長さを上限にした「できた分」。のびた時間で100%を超えないようにする。
+    var achieved: TimeInterval = 0
+    var over: TimeInterval = 0
+
+    var percent: Int? {
+        planned > 0 ? Int((achieved / planned * 100).rounded()) : nil
+    }
+
+    static func + (a: PlanStats, b: PlanStats) -> PlanStats {
+        PlanStats(planned: a.planned + b.planned, actual: a.actual + b.actual,
+                  achieved: a.achieved + b.achieved, over: a.over + b.over)
+    }
+}
+
+/// 立て直しの計算。画面や保存とは切り離してあるので、そのままテストできる。
+enum ScheduleEngine {
+    static let step: TimeInterval = 15 * 60
+
+    static func sorted(_ slots: [Slot]) -> [Slot] {
+        slots.sorted { ($0.start, $0.end, $0.id.uuidString) < ($1.start, $1.end, $1.id.uuidString) }
+    }
+
+    /// `id` より後ろにある、まだ始めていない予定（近い順）。
+    static func followers(of id: UUID, in slots: [Slot]) -> [UUID] {
+        let ordered = sorted(slots)
+        guard let index = ordered.firstIndex(where: { $0.id == id }) else { return [] }
+        return ordered[(index + 1)...].filter(\.isPending).map(\.id)
+    }
+
+    /// 指の動きを15分単位にそろえ、前の予定や1日の範囲をこえないようにする。
+    static func snappedDelta(_ raw: TimeInterval, moving id: UUID, in slots: [Slot],
+                             dayStart: Date, dayLimit: Date) -> TimeInterval {
+        guard let moving = slots.first(where: { $0.id == id }) else { return 0 }
+        let previousEnd = slots
+            .filter { $0.id != id && $0.end <= moving.start }
+            .map(\.end).max() ?? dayStart
+        let movedIDs = Set(followers(of: id, in: slots) + [id])
+        let lastEnd = slots.filter { movedIDs.contains($0.id) }.map(\.end).max() ?? moving.end
+
+        let earliest = (max(previousEnd, dayStart).timeIntervalSince(moving.start) / step).rounded(.up) * step
+        let latest = (dayLimit.timeIntervalSince(lastEnd) / step).rounded(.down) * step
+        let snapped = (raw / step).rounded() * step
+        return min(max(snapped, min(earliest, 0)), max(latest, 0))
+    }
+
+    /// 予定をずらすと、うしろの予定も同じだけ動く。動いた予定の新しい開始時刻を返す。
+    static func shift(_ id: UUID, by delta: TimeInterval, in slots: [Slot]) -> [UUID: Date] {
+        let ids = Set(followers(of: id, in: slots) + [id])
+        return Dictionary(uniqueKeysWithValues: slots
+            .filter { ids.contains($0.id) }
+            .map { ($0.id, $0.start.addingTimeInterval(delta)) })
+    }
+
+    /// `busyUntil` まで手がふさがっている時、ぶつかる予定だけを順に押す。すき間があれば吸収される。
+    static func pushed(_ slots: [Slot], busyUntil: Date, now: Date) -> [UUID: Date] {
+        var cursor = busyUntil
+        var result: [UUID: Date] = [:]
+        for slot in sorted(slots) where slot.isPending && slot.end > now && slot.start < cursor {
+            result[slot.id] = cursor
+            cursor = cursor.addingTimeInterval(slot.duration)
+        }
+        return result
+    }
+
+    /// このままなら今日が終わる時刻。`busyUntil` は動いているタイマーが終わる見こみ。
+    static func projectedEnd(_ slots: [Slot], busyUntil: Date?, now: Date) -> Date? {
+        let moved = busyUntil.map { pushed(slots, busyUntil: $0, now: now) } ?? [:]
+        let ahead = slots.filter { $0.isPending && $0.end > now }.map { slot in
+            (moved[slot.id] ?? slot.start).addingTimeInterval(slot.duration)
+        }
+        if let end = (ahead + [busyUntil].compactMap { $0 }).max() { return end }
+        return slots.map(\.end).max()
+    }
+
+    /// 同じ時間に重なる予定を横に並べるための列番号と列の数。
+    static func lanes(_ slots: [Slot]) -> [UUID: (lane: Int, count: Int)] {
+        var result: [UUID: (lane: Int, count: Int)] = [:]
+        var group: [(id: UUID, lane: Int)] = []
+        var laneEnds: [Date] = []
+        var groupEnd = Date.distantPast
+
+        func closeGroup() {
+            for item in group { result[item.id] = (item.lane, laneEnds.count) }
+            group = []
+            laneEnds = []
+        }
+        for slot in sorted(slots) {
+            if slot.start >= groupEnd { closeGroup() }
+            let lane = laneEnds.firstIndex { $0 <= slot.start } ?? laneEnds.count
+            if lane == laneEnds.count { laneEnds.append(slot.end) } else { laneEnds[lane] = slot.end }
+            group.append((slot.id, lane))
+            groupEnd = max(groupEnd, slot.end)
+        }
+        closeGroup()
+        return result
+    }
+}

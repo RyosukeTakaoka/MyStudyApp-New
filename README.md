@@ -1,1 +1,28 @@
-# MyStudyApp-New
+# MyStudyApp（新）
+
+予定と実際の時間をくらべて、計画を立て直すアプリ。iOS 18 以上、iPhone と iPad。
+
+Xcode の中での名前は PlanShift、ホーム画面に出る名前は MyStudyApp（仮）。
+
+## 動かす
+1. `PlanShift.xcodeproj` を Xcode で開く
+2. 上の真ん中で「iPhone 17 Pro」などを選び、▶ を押す
+
+見本データで動かすとき（シミュレータだけ・App Store版には入らない）:
+Xcode の Product > Scheme > Edit Scheme > Run > Arguments に `-demo` を足す。
+`-screen today|day|month|week|timer|wrap|login|onboarding` と `-now 14:10` で、画面と時刻も選べる。
+
+## フォルダ
+- `App/Core` … 計算（ScheduleEngine）、保存（ScheduleStore）、カレンダー・通知・ログイン（Services）
+- `App/Views` … 画面
+- `LiveActivity` … ロック画面とダイナミックアイランド
+- `Shared` … 色、ロゴ、両方で使う型
+- `Tests` / `UITests` … 自動テスト
+- `project.yml` … プロジェクトの設計図。ファイルを足したら `xcodegen generate`
+- `Tools` … アイコンを描く・テストする・画面を撮るスクリプト
+
+## 次の段階をつなぐ場所
+- Supabase のログインとアカウント削除 … `AccountBackend`（いまは `LocalOnlyBackend`）
+- AI（MCP）から届いた予定 … `ScheduleStore.sync(_:source:from:to:)`
+- 同期 … `PlanBlock` と `ActualSession` は、もう id・updatedAt・deletedAt を持っている
+- ホーム画面のウィジェット … `LiveActivity/TimerLiveActivity.swift` の `WidgetBundle`
