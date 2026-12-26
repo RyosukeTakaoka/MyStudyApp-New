@@ -13,7 +13,7 @@ struct TimerLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: TimerActivityAttributes.self) { context in
             LockScreenView(state: context.state, isPastEnd: context.isStale)
-                .activityBackgroundTint(Palette.card.opacity(0.92))
+                .activityBackgroundTint(Color(uiColor: UIColor(hex: 0x1C1C1E)).opacity(0.92))
                 .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
             let view = StateView(state: context.state, isPastEnd: context.isStale)
@@ -60,6 +60,8 @@ private struct LockScreenView: View {
         }
         .padding(16)
         .foregroundStyle(.white)
+        // ロック画面の札は、いつも黒い地に出す
+        .environment(\.colorScheme, .dark)
     }
 }
 
@@ -96,13 +98,11 @@ private struct StateView {
             if state.isFinished {
                 Text("できた").foregroundStyle(Palette.actualBright)
             } else if let paused = state.pausedRemaining {
-                Text(static: abs(paused), sign: paused < 0 ? "+" : "").foregroundStyle(isOver ? Palette.over : Palette.actualText)
-            } else if isPastEnd {
-                // のびた時間を数えあげる
-                Text(timerInterval: state.endsAt...state.endsAt.addingTimeInterval(12 * 3600), countsDown: false)
-                    .foregroundStyle(Palette.over)
+                Text(elapsed: state.endsAt.timeIntervalSince(state.startsAt) - paused).foregroundStyle(isOver ? Palette.over : Palette.actualText)
             } else {
-                Text(timerInterval: state.startsAt...max(state.endsAt, state.startsAt), countsDown: true).foregroundStyle(Palette.actualText)
+                // はじめてからの経過時間を数え上げる。予定の時刻をすぎても、そのまま続ける
+                Text(timerInterval: state.startsAt...state.endsAt.addingTimeInterval(24 * 3600), countsDown: false)
+                    .foregroundStyle(isOver ? Palette.over : Palette.actualText)
             }
         }
         .font(font.monospacedDigit())
@@ -116,10 +116,6 @@ private struct StateView {
             bar.progressViewStyle(.linear).tint(isOver ? Palette.over : Palette.actual).labelsHidden()
             HStack {
                 Text(time(state.startsAt))
-                Spacer()
-                if let dayEnd = state.dayEndsAt {
-                    Text("\(time(dayEnd)) に終わる").fontWeight(.semibold).foregroundStyle(Palette.over)
-                }
                 Spacer()
                 Text(time(state.endsAt))
             }
@@ -145,9 +141,9 @@ private struct StateView {
             if showsNext {
                 Image(systemName: state.isFinished ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
             } else if let paused = state.pausedRemaining {
-                ProgressView(value: 1 - elapsedFraction(remaining: paused))
+                ProgressView(value: elapsedFraction(remaining: paused))
             } else {
-                ProgressView(timerInterval: state.startsAt...max(state.endsAt, state.startsAt), countsDown: true) { EmptyView() } currentValueLabel: { EmptyView() }
+                ProgressView(timerInterval: state.startsAt...max(state.endsAt, state.startsAt), countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
             }
         }
         .progressViewStyle(.circular)
@@ -163,11 +159,11 @@ private struct StateView {
 }
 
 private extension Text {
-    init(static seconds: TimeInterval, sign: String) {
-        let total = Int(seconds)
+    init(elapsed seconds: TimeInterval) {
+        let total = Int(max(0, seconds))
         let text = total >= 3600
             ? String(format: "%d:%02d:%02d", total / 3600, total / 60 % 60, total % 60)
             : String(format: "%02d:%02d", total / 60, total % 60)
-        self.init(verbatim: sign + text)
+        self.init(verbatim: text)
     }
 }

@@ -5,6 +5,7 @@ import SwiftUI
 
 enum AppTab: Hashable { case today, calendar, review }
 enum CalendarMode: Hashable { case day, month }
+enum ReviewMode: Hashable { case day, week, month }
 
 /// アプリ全体の状態。画面はここを通して予定・タイマー・設定を使う。
 @MainActor @Observable
@@ -21,6 +22,13 @@ final class AppModel {
     var selectedDay = Cal.startOfDay(AppClock.now)
     var timerBlock: PlanBlock?
     var isShowingWrap = false
+    var reviewMode: ReviewMode = .day
+    var reviewDay = Cal.startOfDay(AppClock.now)
+    var summary: SummaryTarget?
+    /// 使い方の画面
+    var isShowingGuide = false
+    /// 開いているシート（設定・予定の編集）の数
+    var openSheets = 0
 
     // 開いた時だけの動き。アプリを起動しなおすまで、2度目は出さない。
     var isRevealFinished = false
@@ -34,6 +42,7 @@ final class AppModel {
         let demo: DemoOptions? = nil
         #endif
         isDemo = demo != nil
+        LaunchImageCache.clearAfterUpdate()
         if demo != nil {
             let suite = "demo"
             UserDefaults().removePersistentDomain(forName: suite)
@@ -96,6 +105,8 @@ final class AppModel {
         return !activeBlock.sessions.contains { $0.end == nil }
     }
 
+    func elapsed(at now: Date) -> TimeInterval { activeBlock?.actualDuration(at: now) ?? 0 }
+
     /// 予定の長さの残り。のびるとマイナスになる。
     func remaining(at now: Date) -> TimeInterval {
         guard let block = activeBlock else { return 0 }
@@ -110,6 +121,13 @@ final class AppModel {
         timerChanged()
     }
 
+    /// 予定の長押し。ほかの予定を計っている時は、うっかり終わらせないように、確かめる画面で止める。
+    func startByHolding(_ block: PlanBlock) {
+        guard !block.isDone else { return }
+        if activeBlock == nil { startTimer(block) }
+        timerBlock = block
+    }
+
     func togglePause() {
         guard let block = activeBlock else { return }
         if isPaused {
@@ -120,12 +138,23 @@ final class AppModel {
         timerChanged()
     }
 
-    /// 終わりにして、のびた分だけ、ぶつかる予定をうしろへ押す。
-    func finishTimer() {
+    /// 丸いチェック。計っている予定なら、タイマーもここで終わる。
+    func toggleDone(_ block: PlanBlock) {
+        if activeBlock?.id == block.id {
+            finishTimer()
+            return
+        }
+        if block.isDone { store.markNotDone(block) } else { store.markDone(block) }
+        refreshLiveActivity()
+    }
+
+    /// タイマーを終わりにして、のびた分だけ、ぶつかる予定をうしろへ押す。
+    /// `marksDone` が false なら、使った時間だけ残して、予定は終わりにしない（記録して終了）。
+    func finishTimer(marksDone: Bool = true) {
         guard let block = activeBlock else { return }
         let now = AppClock.now
         store.closeSession(on: block, at: now)
-        store.markDone(block)
+        if marksDone { store.markDone(block) }
         let blocks = store.blocks(on: block.day)
         // きりのいい時刻になるように5分単位で切り上げる
         let fiveMinutes: TimeInterval = 5 * 60
@@ -136,6 +165,10 @@ final class AppModel {
         }
         settings.activeBlockID = nil
         NotificationService.cancelTimerEnd()
+        guard marksDone else {
+            LiveActivityService.removeAll()
+            return
+        }
         var state = activityState(for: block)
         state.isFinished = true
         LiveActivityService.finish(state)
@@ -165,7 +198,6 @@ final class AppModel {
             startsAt: AppClock.real(end.addingTimeInterval(-block.plannedDuration)),
             endsAt: AppClock.real(end),
             pausedRemaining: isPaused ? left : nil,
-            dayEndsAt: projectedEnd().map(AppClock.real),
             nextTitle: next?.title,
             nextStartsAt: next.map { AppClock.real($0.start) }
         )
@@ -186,6 +218,26 @@ final class AppModel {
         store.markDone(block)
         settings.activeBlockID = nil
         LiveActivityService.removeAll()
+    }
+
+    // MARK: 使い方と、朝のまとめ
+
+    /// ロゴの動きが終わっていて、ほかの画面が開いていない
+    var isReadyForWelcome: Bool {
+        isRevealFinished && settings.didOnboard && timerBlock == nil && !isShowingWrap && !isShowingGuide && summary == nil && openSheets == 0
+    }
+
+    /// 開いた時に自動で出すもの。はじめての人には使い方、2日目からは前の日のまとめ。
+    func showWelcomeIfNeeded() {
+        guard isReadyForWelcome else { return }
+        guard settings.didSeeGuide else {
+            isShowingGuide = true
+            return
+        }
+        let now = AppClock.now
+        let day = MorningSummary.dayToShow(last: settings.lastMorningDay, now: now) { !store.blocks(on: $0).isEmpty }
+        settings.lastMorningDay = MorningSummary.logicalDay(now)
+        if let day { summary = SummaryTarget(day: day, isMorning: true) }
     }
 
     // MARK: カレンダー
@@ -238,6 +290,8 @@ final class AppModel {
         LiveActivityService.removeAll()
         timerBlock = nil
         isShowingWrap = false
+        summary = nil
+        isShowingGuide = false
         store.deleteEverything()
         account.signOut()
         settings.reset()

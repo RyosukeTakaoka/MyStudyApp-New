@@ -49,6 +49,13 @@ final class PlanBlock {
         sessions.reduce(0) { $0 + max(0, ($1.end ?? now).timeIntervalSince($1.start)) }
     }
 
+    /// 終わった予定の一言。記録が無ければ出さない。
+    var remark: String? {
+        guard isDone, let first = sessions.map(\.start).min(), sessions.allSatisfy({ $0.end != nil }) else { return nil }
+        return ScheduleEngine.remark(plannedStart: start, plannedDuration: plannedDuration,
+                                     actualStart: first, actualDuration: actualDuration(at: first))
+    }
+
     func over(at now: Date) -> TimeInterval {
         max(0, actualDuration(at: now) - plannedDuration)
     }

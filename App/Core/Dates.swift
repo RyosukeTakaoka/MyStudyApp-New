@@ -84,7 +84,11 @@ enum Fmt {
     static func minutes(_ interval: TimeInterval) -> Int { Int((interval / 60).rounded()) }
 
     static func duration(_ interval: TimeInterval) -> String {
-        let total = max(0, minutes(interval))
+        duration(minutes: minutes(interval))
+    }
+
+    static func duration(minutes: Int) -> String {
+        let total = max(0, minutes)
         let (hours, rest) = (total / 60, total % 60)
         if hours == 0 { return "\(rest)分" }
         return rest == 0 ? "\(hours)時間" : "\(hours)時間\(rest)分"
@@ -93,8 +97,9 @@ enum Fmt {
     /// 札に出す短い形（+25分）
     static func over(_ interval: TimeInterval) -> String { "+\(minutes(interval))分" }
 
-    static func countdown(_ interval: TimeInterval) -> String {
-        let total = Int(abs(interval).rounded(interval < 0 ? .down : .up))
+    /// タイマーの数字。はじめてからの経過時間を数え上げる。
+    static func elapsed(_ interval: TimeInterval) -> String {
+        let total = Int(max(0, interval))
         let (hours, minutes, seconds) = (total / 3600, total / 60 % 60, total % 60)
         return hours > 0
             ? String(format: "%d:%02d:%02d", hours, minutes, seconds)

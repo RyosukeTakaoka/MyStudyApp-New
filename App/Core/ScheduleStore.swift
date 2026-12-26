@@ -57,8 +57,10 @@ final class ScheduleStore {
         blocks.reduce(PlanStats()) { total, block in
             guard block.isDone || block.end <= now else { return total }
             let actual = block.actualDuration(at: now)
+            // 丸いチェックだけで終わりにした予定は、時間の記録は無くても「できた」と数える
+            let achieved = block.isDone && block.sessions.isEmpty ? block.plannedDuration : min(actual, block.plannedDuration)
             return total + PlanStats(planned: block.plannedDuration, actual: actual,
-                                     achieved: min(actual, block.plannedDuration), over: block.over(at: now))
+                                     achieved: achieved, over: block.over(at: now))
         }
     }
 
@@ -114,6 +116,12 @@ final class ScheduleStore {
 
     func markDone(_ block: PlanBlock) {
         block.isDone = true
+        block.updatedAt = .now
+        save()
+    }
+
+    func markNotDone(_ block: PlanBlock) {
+        block.isDone = false
         block.updatedAt = .now
         save()
     }

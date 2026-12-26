@@ -2,7 +2,7 @@ import SwiftUI
 
 struct TodayView: View {
     var body: some View {
-        AdaptiveSplit { TodayMain() } side: { SidePanel(showsEndTime: false) }
+        AdaptiveSplit { TodayMain() } side: { SidePanel(isBesideToday: true) }
     }
 }
 
@@ -27,8 +27,9 @@ private struct TodayMain: View {
                         emptyState
                     } else {
                         if let end = app.projectedEnd(now: now) { strip(blocks, end: end, now: now) }
+                        NowNextCard(blocks: blocks, now: now)
                         list(blocks, now: now)
-                        mainButton(now: now)
+                        reviewLink
                     }
                 }
                 .padding(.horizontal, 16)
@@ -60,10 +61,20 @@ private struct TodayMain: View {
     private func header(_ blocks: [PlanBlock], now: Date) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Text(Fmt.dayWithWeekday(now)).font(.subheadline).foregroundStyle(Palette.tertiary)
+                Text(Fmt.dayWithWeekday(now)).font(.subheadline).foregroundStyle(Palette.secondary)
                 Spacer()
                 IconButton(symbol: "plus", label: "予定を追加") { editor = .new(day: now) }
-                IconButton(symbol: "gearshape", label: "設定") { isShowingSettings = true }
+                Menu {
+                    Button("1日のまとめ", systemImage: "list.bullet.clipboard") {
+                        app.summary = SummaryTarget(day: Cal.startOfDay(AppClock.now))
+                    }
+                    Button("使い方", systemImage: "questionmark.circle") { app.isShowingGuide = true }
+                    Button("設定", systemImage: "gearshape") { isShowingSettings = true }
+                } label: {
+                    IconCircle(symbol: "ellipsis")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("メニュー")
             }
             if let end = app.projectedEnd(now: now) {
                 RollingText(text: Fmt.time(end), isRolled: isShown, symbolColor: Palette.actualBright)
@@ -114,7 +125,7 @@ private struct TodayMain: View {
                 Text(Fmt.time(end))
             }
             .font(.footnote.monospacedDigit())
-            .foregroundStyle(Palette.tertiary)
+            .foregroundStyle(Palette.secondary)
         }
         .accessibilityElement(children: .combine)
     }
@@ -123,12 +134,12 @@ private struct TodayMain: View {
     private func stripPieces(_ blocks: [PlanBlock], now: Date) -> [(length: Double, color: Color)] {
         blocks.flatMap { block -> [(length: Double, color: Color)] in
             let actual = block.actualDuration(at: now)
-            guard actual > 0 else { return [(block.plannedDuration, Palette.pending)] }
+            guard actual > 0 else { return [(block.plannedDuration, block.isDone ? Palette.actual : Palette.line)] }
             var pieces = [(length: min(actual, block.plannedDuration), color: Palette.actual)]
             let over = block.over(at: now)
             if over >= 60 { pieces.append((over, Palette.over)) }
             if !block.isDone, actual < block.plannedDuration {
-                pieces.append((block.plannedDuration - actual, Palette.pending))
+                pieces.append((block.plannedDuration - actual, Palette.line))
             }
             return pieces
         }
@@ -139,15 +150,12 @@ private struct TodayMain: View {
     private func list(_ blocks: [PlanBlock], now: Date) -> some View {
         VStack(spacing: 0) {
             ForEach(Array(blocks.enumerated()), id: \.element.id) { index, block in
-                Button { editor = .existing(block) } label: {
-                    PlanRow(block: block, isActive: app.activeBlock?.id == block.id, now: now)
-                }
-                .buttonStyle(.plain)
-                .contextMenu {
-                    if block.isPending { Button("タイマーをはじめる", systemImage: "timer") { app.timerBlock = block } }
-                    if block.isPending, block.start <= now {
-                        Button("予定どおりできた", systemImage: "checkmark") { app.store.recordAsPlanned(block) }
-                    }
+                PlanRow(block: block, status: status(of: block, now: now), now: now) {
+                    editor = .existing(block)
+                } onHold: {
+                    app.startByHolding(block)
+                } onToggle: {
+                    app.toggleDone(block)
                 }
                 .overlay(alignment: .bottom) {
                     if index < blocks.count - 1 { Palette.line.frame(height: 1) }
@@ -161,16 +169,32 @@ private struct TodayMain: View {
         .clipShape(.rect(cornerRadius: 16))
     }
 
-    @ViewBuilder
-    private func mainButton(now: Date) -> some View {
+    private func status(of block: PlanBlock, now: Date) -> PlanRow.Status {
         if let active = app.activeBlock {
-            Button("タイマーをひらく", systemImage: "timer") { app.timerBlock = active }.buttonStyle(PillButtonStyle())
-        } else if let next = app.nextBlock(now: now) {
-            Button("タイマーをはじめる", systemImage: "timer") { app.timerBlock = next }.buttonStyle(PillButtonStyle())
-        } else if app.canWrap(now: now) {
-            Button(app.hasWrappedToday ? "今日のまとめを見る" : "1日を終える") { app.isShowingWrap = true }
-                .buttonStyle(PillButtonStyle())
+            guard active.id == block.id else { return .normal }
+            return app.isPaused ? .paused : .running
         }
+        return !block.isDone && block.start <= now && now < block.end ? .current : .normal
+    }
+
+    private var reviewLink: some View {
+        Button {
+            app.reviewDay = Cal.startOfDay(AppClock.now)
+            app.reviewMode = .day
+            app.tab = .review
+        } label: {
+            HStack {
+                Text("この日のふりかえり").font(.body)
+                Spacer()
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.secondary)
+            }
+            .padding(.horizontal, 16)
+            .frame(minHeight: 56)
+            .contentShape(.rect)
+            .card()
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("dayReviewLink")
     }
 
     private var emptyState: some View {
@@ -187,7 +211,7 @@ private struct TodayMain: View {
                 .buttonStyle(PillButtonStyle())
             }
             Button("予定を追加", systemImage: "plus") { editor = .new(day: AppClock.now) }
-                .buttonStyle(PillButtonStyle(background: Palette.line))
+                .buttonStyle(PillButtonStyle(isQuiet: true))
         }
         .padding(16)
         .card(24)
@@ -198,38 +222,74 @@ private struct TodayMain: View {
     }
 }
 
-struct PlanRow: View {
-    let block: PlanBlock
-    var isActive = false
+/// タイマーと、今・次の予定
+private struct NowNextCard: View {
+    let blocks: [PlanBlock]
     let now: Date
+    @Environment(AppModel.self) private var app
 
     var body: some View {
-        let actual = block.actualDuration(at: now)
-        let over = block.over(at: now)
-        HStack(spacing: 12) {
-            Text(Fmt.time(block.start))
-                .font(.subheadline.monospacedDigit())
-                .foregroundStyle(isActive ? Palette.actualText : Palette.tertiary)
-                .frame(width: 48, alignment: .leading)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(block.title).font(isActive ? .headline : .body).lineLimit(2)
-                if isActive {
-                    ProgressView(value: min(actual, block.plannedDuration), total: max(block.plannedDuration, 1))
-                        .tint(Palette.actualBright)
+        if let active = app.activeBlock {
+            VStack(alignment: .leading, spacing: 16) {
+                Button { app.timerBlock = active } label: { running(active).contentShape(.rect) }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("タイマーをひらく")
+                TimerActionButtons {
+                    if app.canWrap(), !app.hasWrappedToday { app.isShowingWrap = true }
                 }
+                if let next = following(active.start) { line("つぎ", next) }
+            }
+            .padding(16)
+            .card()
+        } else if let target = app.nextBlock(now: now) {
+            let isNow = target.start <= now
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 8) {
+                    line(isNow ? "いま" : "つぎ", target)
+                    if isNow, let next = following(target.start) { line("つぎ", next) }
+                }
+                Button("タイマーをはじめる", systemImage: "timer") { app.timerBlock = target }.buttonStyle(PillButtonStyle())
+            }
+            .padding(16)
+            .card()
+        } else if app.canWrap(now: now) {
+            Button(app.hasWrappedToday ? "今日のおつかれさまを見る" : "1日を終える") { app.isShowingWrap = true }
+                .buttonStyle(PillButtonStyle())
+        }
+    }
+
+    private func running(_ block: PlanBlock) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                if app.isPaused {
+                    StatusTag(text: "一時停止中")
+                } else {
+                    Text("いま").font(.footnote).foregroundStyle(Palette.secondary)
+                }
+                Text(block.title).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
             }
             Spacer(minLength: 0)
-            if over >= 60 {
-                OverChip(text: Fmt.over(over))
-            } else if block.isDone {
-                Text("できた").font(.footnote.weight(.semibold)).foregroundStyle(Palette.actualBright)
+            TimelineView(.periodic(from: .now, by: app.isPaused ? 60 : 1)) { _ in
+                let elapsed = app.elapsed(at: AppClock.now)
+                Text(Fmt.elapsed(elapsed))
+                    .font(.title.bold().monospacedDigit())
+                    .foregroundStyle(elapsed > block.plannedDuration ? Palette.over : .primary)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .frame(minHeight: 56)
-        .background(isActive ? Palette.runningRow : .clear)
-        .contentShape(.rect)
         .accessibilityElement(children: .combine)
+    }
+
+    private func line(_ label: String, _ block: PlanBlock) -> some View {
+        HStack(spacing: 12) {
+            Text(label).font(.footnote).foregroundStyle(Palette.secondary).frame(width: 28, alignment: .leading)
+            Text(block.title).font(label == "いま" ? .headline : .body).lineLimit(1)
+            Spacer(minLength: 0)
+            Text(Fmt.range(block.start, block.end)).font(.footnote.monospacedDigit()).foregroundStyle(Palette.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func following(_ start: Date) -> PlanBlock? {
+        blocks.first { $0.isPending && $0.start > start && $0.end > now }
     }
 }

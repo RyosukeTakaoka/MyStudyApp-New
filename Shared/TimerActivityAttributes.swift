@@ -10,7 +10,6 @@ struct TimerActivityAttributes: ActivityAttributes {
         var endsAt: Date
         /// 一時停止中だけ入る。残り秒数（のびている時はマイナス）。
         var pausedRemaining: TimeInterval?
-        var dayEndsAt: Date?
         var nextTitle: String?
         var nextStartsAt: Date?
         var isFinished = false

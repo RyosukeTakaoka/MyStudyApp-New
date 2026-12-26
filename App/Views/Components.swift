@@ -109,7 +109,7 @@ struct OverChip: View {
     var body: some View {
         Text(text)
             .font(.footnote.weight(.semibold).monospacedDigit())
-            .foregroundStyle(.black)
+            .foregroundStyle(Palette.onOver)
             .padding(.horizontal, 8)
             .padding(.vertical, 1)
             .background(Palette.over, in: .rect(cornerRadius: 10))
@@ -119,15 +119,18 @@ struct OverChip: View {
 
 /// 高さ50ptの丸いボタン
 struct PillButtonStyle: ButtonStyle {
-    var background: Color = Palette.actual
+    /// 灰色の、2番目のボタン
+    var isQuiet = false
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.headline)
-            .foregroundStyle(.white)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .foregroundStyle(isQuiet ? Color.primary : .white)
             .frame(maxWidth: .infinity, minHeight: 50)
-            .background(background, in: .capsule)
+            .background(isQuiet ? Palette.fill : Palette.actual, in: .capsule)
             .contentShape(.capsule)
             .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
     }
@@ -136,24 +139,40 @@ struct PillButtonStyle: ButtonStyle {
 struct IconButton: View {
     let symbol: String
     let label: String
-    var color: Color = .white
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(color)
-                .frame(width: 44, height: 44)
-                .background(Palette.card, in: .circle)
-                .contentShape(.circle)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
+        Button(action: action) { IconCircle(symbol: symbol) }
+            .buttonStyle(.plain)
+            .accessibilityLabel(label)
+    }
+}
+
+/// 丸いボタンの見た目。メニューの目印にも使う。
+struct IconCircle: View {
+    let symbol: String
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.body.weight(.semibold))
+            .foregroundStyle(Color.primary)
+            .frame(width: 44, height: 44)
+            .background(Palette.card, in: .circle)
+            .contentShape(.circle)
+    }
+}
+
+/// 開いている間は、朝のまとめを出さずに待たせる
+private struct OpenSheet: ViewModifier {
+    @Environment(AppModel.self) private var app
+    func body(content: Content) -> some View {
+        content.onAppear { app.openSheets += 1 }.onDisappear { app.openSheets -= 1 }
     }
 }
 
 extension View {
+    func countsAsOpenSheet() -> some View { modifier(OpenSheet()) }
+
     func card(_ radius: CGFloat = 16) -> some View {
         background(Palette.card, in: .rect(cornerRadius: radius))
     }
@@ -184,29 +203,30 @@ struct AdaptiveSplit<Main: View, Side: View>: View {
 /// iPadの横向きで右側に出るまとめ
 struct SidePanel: View {
     @Environment(AppModel.self) private var app
-    var showsEndTime = true
+    /// 「今日」には終わる時刻と次の予定がもうあるので、今週の割合だけを出す
+    var isBesideToday = false
 
     var body: some View {
         TimelineView(.everyMinute) { _ in
             let now = AppClock.now
             VStack(alignment: .leading, spacing: 16) {
-                if showsEndTime, let end = app.projectedEnd(now: now) {
+                if !isBesideToday, let end = app.projectedEnd(now: now) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("このままなら").font(.subheadline).foregroundStyle(Palette.tertiary)
+                        Text("このままなら").font(.subheadline).foregroundStyle(Palette.secondary)
                         RollingText(text: Fmt.time(end), size: 48, height: 52, symbolColor: Palette.actualBright)
                         Text("に終わります").font(.headline)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(20)
                     .card(24)
-                } else if !showsEndTime {
+                } else if isBesideToday {
                     WeekSentenceCard(now: now)
                 }
-                if let block = app.activeBlock ?? app.nextBlock(now: now) {
+                if !isBesideToday, let block = app.activeBlock ?? app.nextBlock(now: now) {
                     VStack(alignment: .leading, spacing: 12) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(app.activeBlock == nil ? "つぎの予定" : "いまの予定")
-                                .font(.footnote).foregroundStyle(Palette.tertiary)
+                                .font(.footnote).foregroundStyle(Palette.secondary)
                             Text(block.title).font(.headline)
                         }
                         Button(app.activeBlock == nil ? "タイマーをはじめる" : "タイマーをひらく") { app.timerBlock = block }
@@ -228,7 +248,7 @@ private struct WeekSentenceCard: View {
         let start = Cal.mondayWeekStart(now)
         let stats = app.store.stats(app.store.blocks(from: start, to: Cal.adding(days: 7, to: start)), now: now)
         VStack(alignment: .leading, spacing: 4) {
-            Text("今週").font(.subheadline).foregroundStyle(Palette.tertiary)
+            Text("今週").font(.subheadline).foregroundStyle(Palette.secondary)
             if let percent = stats.percent {
                 Text("予定の \(Text("\(percent)%").foregroundStyle(Palette.actualText)) を実際にできています")
                     .font(.title2.bold())
@@ -332,6 +352,7 @@ struct BlockEditor: View {
             .onAppear { isTitleFocused = block == nil }
         }
         .presentationDetents([.medium, .large])
+        .countsAsOpenSheet()
     }
 
     private func save() {

@@ -41,6 +41,7 @@ struct LoginView: View {
 struct AppleSignInButton: View {
     let onFinish: (Bool) -> Void
     @Environment(AppModel.self) private var app
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         SignInWithAppleButton(.signIn) { $0.requestedScopes = [.fullName] } onCompletion: { result in
@@ -54,7 +55,8 @@ struct AppleSignInButton: View {
                 if (error as? ASAuthorizationError)?.code != .canceled { onFinish(false) }
             }
         }
-        .signInWithAppleButtonStyle(.white)
+        .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
+        .id(colorScheme)
         .frame(height: 50)
         .clipShape(.capsule)
     }
@@ -79,13 +81,13 @@ struct OnboardingView: View {
                 Spacer()
                 HStack(spacing: 6) {
                     ForEach(Step.allCases, id: \.self) {
-                        Circle().fill($0 == step ? Palette.actual : Palette.pending).frame(width: 8, height: 8)
+                        Circle().fill($0 == step ? Palette.actual : Palette.line).frame(width: 8, height: 8)
                     }
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("7つのうち\(step.rawValue + 1)つめ")
                 Spacer()
-                Button("とばす", action: finish).font(.subheadline).frame(minWidth: 44, minHeight: 44)
+                Button("とばす") { app.settings.didSeeGuide = true; finish() }.font(.subheadline).frame(minWidth: 44, minHeight: 44)
             }
             ScrollView {
                 page.padding(.vertical, 24).frame(maxWidth: .infinity, alignment: .leading)
@@ -153,7 +155,7 @@ struct OnboardingView: View {
     }
 }
 
-private struct PageLayout<Content: View>: View {
+struct PageLayout<Content: View>: View {
     let title: String
     let text: String
     @ViewBuilder var content: Content
@@ -178,17 +180,17 @@ private struct HowItWorks: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("あなたのAI").font(.caption).foregroundStyle(Palette.tertiary)
+                Text("あなたのAI").font(.caption).foregroundStyle(Palette.secondary)
                 ZStack(alignment: .leading) {
                     TypingDots().opacity(hasReplied ? 0 : 1)
                     Text("今日の予定を3つ入れました").font(.subheadline).opacity(hasReplied ? 1 : 0)
                 }
                 .padding(.horizontal, 16)
                 .frame(minHeight: 44)
-                .background(Palette.line, in: .rect(topLeadingRadius: 16, bottomLeadingRadius: 4, bottomTrailingRadius: 16, topTrailingRadius: 16))
+                .background(Palette.fill, in: .rect(topLeadingRadius: 16, bottomLeadingRadius: 4, bottomTrailingRadius: 16, topTrailingRadius: 16))
             }
             VStack(alignment: .leading, spacing: 8) {
-                Text("このアプリ").font(.caption.weight(.semibold)).foregroundStyle(Palette.tertiary)
+                Text("このアプリ").font(.caption.weight(.semibold)).foregroundStyle(Palette.secondary)
                 ForEach(Array(SamplePlans.plans.enumerated()), id: \.offset) { index, plan in
                     SampleChip(title: plan.title, time: plan.time)
                         .opacity(hasLanded ? 1 : 0)
@@ -204,7 +206,7 @@ private struct HowItWorks: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.black, in: .rect(cornerRadius: 16))
+            .background(Palette.background, in: .rect(cornerRadius: 16))
         }
         .padding(16)
         .card(24)
@@ -250,6 +252,7 @@ private struct SampleChip: View {
             Spacer()
             Text(time).font(.footnote.monospacedDigit()).foregroundStyle(Palette.onActual)
         }
+        .foregroundStyle(.white)
         .padding(.horizontal, 16)
         .frame(minHeight: 44)
         .background(Palette.actual, in: .rect(cornerRadius: 12))
@@ -282,6 +285,7 @@ private struct FirstWords: View {
         VStack(alignment: .leading, spacing: 16) {
             Text(words)
                 .font(.body)
+                .foregroundStyle(.white)
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Palette.actual, in: .rect(topLeadingRadius: 16, bottomLeadingRadius: 16, bottomTrailingRadius: 4, topTrailingRadius: 16))
@@ -289,7 +293,7 @@ private struct FirstWords: View {
                 UIPasteboard.general.string = words
                 isCopied = true
             }
-            .buttonStyle(PillButtonStyle(background: Palette.card))
+            .buttonStyle(PillButtonStyle(isQuiet: true))
         }
     }
 }
@@ -322,7 +326,7 @@ struct AIChoiceList: View {
                         Text(choice.label).font(.body)
                         Spacer()
                         Image(systemName: selection == choice ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(selection == choice ? Palette.actualBright : Palette.planDash)
+                            .foregroundStyle(selection == choice ? Palette.actual : Palette.planDash)
                             .font(.title3)
                     }
                     .padding(.horizontal, 16)
@@ -343,7 +347,7 @@ struct ConnectorCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("あなた専用のURL").font(.footnote).foregroundStyle(Palette.tertiary)
+                Text("あなた専用のURL").font(.footnote).foregroundStyle(Palette.secondary)
                 Spacer()
                 Text("準備中").font(.footnote.weight(.semibold)).foregroundStyle(Palette.over)
             }

@@ -48,7 +48,7 @@ private struct CalendarMain: View {
         let isMonth = app.calendarMode == .month
         return HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(isMonth ? Fmt.year(day) : Fmt.weekday(day)).font(.subheadline).foregroundStyle(Palette.tertiary)
+                Text(isMonth ? Fmt.year(day) : Fmt.weekday(day)).font(.subheadline).foregroundStyle(Palette.secondary)
                 Text(isMonth ? Fmt.month(day) : Fmt.day(day)).font(.largeTitle.bold().monospacedDigit())
                     .lineLimit(1).minimumScaleFactor(0.7)
             }
@@ -131,8 +131,9 @@ private struct WeekStrip: View {
                 Button { onSelect(day) } label: {
                     VStack(spacing: 2) {
                         Text(Fmt.shortWeekday(day)).font(.system(size: 11))
-                            .foregroundStyle(isSelected ? Palette.onActual : Palette.tertiary)
+                            .foregroundStyle(isSelected ? Palette.onActual : Palette.secondary)
                         Text("\(Cal.calendar.component(.day, from: day))").font(.headline.monospacedDigit())
+                            .foregroundStyle(isSelected ? .white : .primary)
                     }
                     .frame(maxWidth: .infinity, minHeight: 56)
                     .background(isSelected ? Palette.actual : .clear, in: .rect(cornerRadius: 14))
@@ -166,7 +167,7 @@ private struct MonthGrid: View {
             VStack(spacing: 16) {
                 LazyVGrid(columns: columns, spacing: 4) {
                     ForEach(["日", "月", "火", "水", "木", "金", "土"], id: \.self) {
-                        Text($0).font(.caption).foregroundStyle(Palette.tertiary)
+                        Text($0).font(.caption).foregroundStyle(Palette.secondary)
                     }
                     // 日付の番号（0から）と重ならないように、空きマスはマイナスの番号にする
                     ForEach(-leading..<0, id: \.self) { _ in Color.clear.frame(height: 56) }
@@ -216,6 +217,7 @@ private struct MonthCell: View {
         Button(action: action) {
             VStack(spacing: 6) {
                 Text("\(Cal.calendar.component(.day, from: day))").font(.headline.monospacedDigit())
+                    .foregroundStyle(isToday ? .white : .primary)
                 ZStack(alignment: .leading) {
                     if stats.planned > 0 {
                         Capsule().fill(Palette.line)

@@ -18,6 +18,12 @@ struct SettingsView: View {
                         .frame(minHeight: 56)
                         .card()
                     }
+                    section("明るさ") {
+                        Picker("明るさ", selection: $settings.appearance) {
+                            ForEach(Appearance.allCases) { Text($0.label).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                    }
                     section("使うもの") { FeatureSwitches().card() }
                     section("AI") {
                         AIChoiceList(selection: $settings.aiChoice)
@@ -31,7 +37,7 @@ struct SettingsView: View {
                                     Text("ログイン・データの削除").font(.footnote).foregroundStyle(Palette.secondary)
                                 }
                                 Spacer()
-                                Image(systemName: "chevron.right").foregroundStyle(Palette.tertiary)
+                                Image(systemName: "chevron.right").foregroundStyle(Palette.secondary)
                             }
                             .padding(.horizontal, 16)
                             .frame(minHeight: 56)
@@ -42,7 +48,7 @@ struct SettingsView: View {
                         .accessibilityIdentifier("accountLink")
                     }
                     Text("予定と記録は、このiPhoneの中だけに保存されます。\nバージョン \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
-                        .font(.footnote).foregroundStyle(Palette.tertiary)
+                        .font(.footnote).foregroundStyle(Palette.secondary)
                 }
                 .padding(16)
             }
@@ -50,11 +56,12 @@ struct SettingsView: View {
             .navigationTitle("設定")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("とじる") { dismiss() } } }
         }
+        .countsAsOpenSheet()
     }
 
     private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Palette.tertiary).padding(.leading, 4)
+            Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Palette.secondary).padding(.leading, 4)
             content()
         }
     }
@@ -76,7 +83,7 @@ struct AccountView: View {
                         Text(app.account.name ?? "名前なし").font(.title2.bold())
                         Text("Appleでログイン中").font(.subheadline).foregroundStyle(Palette.secondary)
                     }
-                    Button("ログアウト") { app.account.signOut() }.buttonStyle(PillButtonStyle(background: Palette.card))
+                    Button("ログアウト") { app.account.signOut() }.buttonStyle(PillButtonStyle(isQuiet: true))
                 } else {
                     Text("ログインしなくても、すべての機能を使えます。").font(.body).foregroundStyle(Palette.secondary)
                     AppleSignInButton { if !$0 { message = "ログインできませんでした。時間をおいてためしてください。" } }
@@ -87,7 +94,7 @@ struct AccountView: View {
                         .font(.subheadline).foregroundStyle(Palette.secondary)
                     if app.account.isSignedIn {
                         Text("Appleとのつながりは、設定アプリの 自分の名前 →「Appleでサインイン」からも解除できます。")
-                            .font(.footnote).foregroundStyle(Palette.tertiary)
+                            .font(.footnote).foregroundStyle(Palette.secondary)
                     }
                     Button("アカウントとデータを削除", role: .destructive) { isConfirming = true }
                         .font(.headline)

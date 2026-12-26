@@ -59,7 +59,7 @@ struct TimerScreen: View {
     private var readyCard: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("つぎの予定").font(.footnote).foregroundStyle(Palette.tertiary)
+                Text("つぎの予定").font(.footnote).foregroundStyle(Palette.secondary)
                 Text(block.title).font(.title2.bold())
                 Text("\(Fmt.range(block.start, block.end))・\(Fmt.duration(block.plannedDuration))")
                     .font(.subheadline.monospacedDigit()).foregroundStyle(Palette.secondary)
@@ -83,7 +83,7 @@ struct TimerScreen: View {
         }
         .padding(20)
         .frame(maxWidth: 420)
-        .background(Palette.track, in: .rect(cornerRadius: 24))
+        .background(Palette.card, in: .rect(cornerRadius: 24))
         .padding(.horizontal, 16)
         .opacity(isCardGone ? 0 : 1)
         .scaleEffect(isCardGone ? 0.92 : 1)
@@ -124,30 +124,30 @@ struct TimerScreen: View {
             let now = AppClock.now
             let remaining = app.remaining(at: now)
             let isOver = remaining < 0
-            let fraction = block.plannedDuration > 0 ? max(0, min(1, remaining / block.plannedDuration)) : 0
+            let fraction = min(1, app.elapsed(at: now) / max(block.plannedDuration, 1))
             ScrollView {
                 VStack(spacing: 32) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(app.isPaused ? "一時停止中" : "いまの予定").font(.subheadline).foregroundStyle(Palette.tertiary)
+                        Text(app.isPaused ? "一時停止中" : "いまの予定").font(.subheadline).foregroundStyle(Palette.secondary)
                         Text(block.title).font(.largeTitle.bold()).lineLimit(2).minimumScaleFactor(0.7)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                     ZStack {
-                        Circle().stroke(Palette.track, lineWidth: 12)
+                        Circle().stroke(Palette.fill, lineWidth: 12)
                         Circle()
-                            .trim(from: 0, to: isRingDrawn ? (isOver ? 1 : fraction) : 0)
+                            .trim(from: 0, to: isRingDrawn ? fraction : 0)
                             .stroke(isOver ? Palette.over : Palette.actual, style: StrokeStyle(lineWidth: 12, lineCap: .round))
                             .rotationEffect(.degrees(-90))
                         VStack(spacing: 4) {
-                            Text((isOver ? "+" : "") + Fmt.countdown(remaining))
+                            Text(Fmt.elapsed(app.elapsed(at: now)))
                                 .font(.system(size: 56, weight: .bold).monospacedDigit())
-                                .foregroundStyle(isOver ? Palette.over : .white)
+                                .foregroundStyle(isOver ? Palette.over : .primary)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.6)
-                                .accessibilityIdentifier("countdown")
-                            Text(isOver ? "予定よりのびています" : "\(Fmt.time(now.addingTimeInterval(remaining))) まで")
-                                .font(.subheadline.monospacedDigit()).foregroundStyle(Palette.tertiary)
+                                .accessibilityIdentifier("elapsed")
+                            Text(isOver ? "予定より \(Fmt.duration(-remaining)) のびています" : "\(Fmt.time(now.addingTimeInterval(remaining))) まで")
+                                .font(.subheadline.monospacedDigit()).foregroundStyle(Palette.secondary)
                         }
                         .padding(.horizontal, 20)
                     }
@@ -157,12 +157,7 @@ struct TimerScreen: View {
                         Text("このままなら \(Fmt.time(end)) に終わります")
                             .font(.subheadline.monospacedDigit()).foregroundStyle(Palette.secondary)
                     }
-                    HStack(spacing: 12) {
-                        Button(app.isPaused ? "つづける" : "一時停止") { app.togglePause() }
-                            .buttonStyle(PillButtonStyle(background: Palette.track))
-                        Button("おわる", action: finish).buttonStyle(PillButtonStyle())
-                            .accessibilityIdentifier("finishTimer")
-                    }
+                    TimerActionButtons(onFinish: close)
                     if app.settings.focusHintOn {
                         Label("コントロールセンターで集中モードをオンにすると、通知が静かになります。", systemImage: "moon.fill")
                             .font(.footnote).foregroundStyle(Palette.secondary)
@@ -180,8 +175,7 @@ struct TimerScreen: View {
         .offset(y: isContentUp ? 0 : 40)
     }
 
-    private func finish() {
-        app.finishTimer()
+    private func close() {
         let shouldWrap = app.canWrap() && !app.hasWrappedToday
         dismiss()
         guard shouldWrap else { return }
@@ -195,25 +189,25 @@ struct TimerScreen: View {
     // MARK: 画面の上の黒いカプセル
 
     /// 本物のダイナミックアイランドは、アプリを開いている間は出ない。
-    /// なので同じ場所に同じ形を描いて、左右に輪と残り時間を出す。
+    /// なので同じ場所に同じ形を描いて、左右に輪と経過時間を出す。
     private func islandCapsule(_ island: IslandPlace) -> some View {
         TimelineView(.periodic(from: .now, by: 1)) { _ in
-            let remaining = app.remaining(at: AppClock.now)
-            let isOver = remaining < 0
+            let elapsed = app.elapsed(at: AppClock.now)
+            let isOver = elapsed > block.plannedDuration
             Capsule()
                 .fill(.black)
                 .overlay {
                     HStack {
                         ZStack {
-                            Circle().stroke(Palette.runningTrack, lineWidth: 3)
+                            Circle().stroke(Palette.line, lineWidth: 3)
                             Circle()
-                                .trim(from: 0, to: isOver ? 1 : remaining / max(block.plannedDuration, 1))
+                                .trim(from: 0, to: min(1, elapsed / max(block.plannedDuration, 1)))
                                 .stroke(isOver ? Palette.over : Palette.actualBright, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                                 .rotationEffect(.degrees(-90))
                         }
                         .frame(width: 16, height: 16)
                         Spacer()
-                        Text((isOver ? "+" : "") + Fmt.countdown(remaining))
+                        Text(Fmt.elapsed(elapsed))
                             .font(.subheadline.weight(.semibold).monospacedDigit())
                             .foregroundStyle(isOver ? Palette.over : Palette.actualText)
                             .fixedSize()
@@ -224,6 +218,8 @@ struct TimerScreen: View {
                 .frame(width: isIslandOpen ? 262 : 126, height: 37)
                 .opacity(island.isHardware || isIslandOpen ? 1 : 0)
         }
+        // アイランドは明るい画面でも黒いので、中の色はいつもダーク用にする
+        .environment(\.colorScheme, .dark)
         .position(island.center)
         .allowsHitTesting(false)
         .accessibilityHidden(true)

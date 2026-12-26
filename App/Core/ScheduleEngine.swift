@@ -88,6 +88,16 @@ enum ScheduleEngine {
         return slots.map(\.end).max()
     }
 
+    /// 終わった予定への一言。5分までのずれは予定どおりとみなす。
+    static func remark(plannedStart: Date, plannedDuration: TimeInterval, actualStart: Date, actualDuration: TimeInterval) -> String {
+        let late = Fmt.minutes(actualStart.timeIntervalSince(plannedStart))
+        let longer = Fmt.minutes(actualDuration - plannedDuration)
+        var parts: [String] = []
+        if abs(late) > 5 { parts.append(Fmt.duration(minutes: abs(late)) + (late > 0 ? "おくれて開始" : "早く開始")) }
+        if abs(longer) > 5 { parts.append(Fmt.duration(minutes: abs(longer)) + (longer > 0 ? "長かった" : "短かった")) }
+        return parts.isEmpty ? "予定どおり" : parts.joined(separator: "・")
+    }
+
     /// 同じ時間に重なる予定を横に並べるための列番号と列の数。
     static func lanes(_ slots: [Slot]) -> [UUID: (lane: Int, count: Int)] {
         var result: [UUID: (lane: Int, count: Int)] = [:]

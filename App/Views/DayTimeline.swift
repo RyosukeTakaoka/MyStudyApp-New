@@ -96,7 +96,7 @@ struct DayTimeline: View {
             Text("実際").frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(.caption.weight(.semibold))
-        .foregroundStyle(Palette.tertiary)
+        .foregroundStyle(Palette.secondary)
         .padding(.leading, labelWidth + 8)
         .padding(.trailing, 16)
         .padding(.bottom, 4)
@@ -146,7 +146,7 @@ struct DayTimeline: View {
                 HStack(spacing: 8) {
                     Text("\(hour % 24):00")
                         .font(.system(size: 11).monospacedDigit())
-                        .foregroundStyle(Palette.tertiary)
+                        .foregroundStyle(Palette.secondary)
                         .frame(width: 52, alignment: .trailing)
                     Palette.line.frame(height: 1)
                 }
@@ -317,7 +317,7 @@ struct DayTimeline: View {
             }
             .padding(.horizontal, 8)
             .padding(.vertical, piece.isOver ? 2 : 6)
-            .foregroundStyle(piece.isOver ? .black : .white)
+            .foregroundStyle(piece.isOver ? Palette.onOver : .white)
             .frame(width: width, height: max(6, CGFloat(piece.end.timeIntervalSince(piece.start) / 3600) * hourHeight), alignment: .topLeading)
             .background(piece.isOver ? Palette.over : Palette.actual)
             .clipShape(.rect(topLeadingRadius: piece.joinsAbove ? 0 : 10, bottomLeadingRadius: piece.joinsBelow ? 0 : 10,

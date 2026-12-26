@@ -65,6 +65,40 @@ final class ScheduleEngineTests: XCTestCase {
         XCTAssertNil(ScheduleEngine.projectedEnd([], busyUntil: nil, now: at(20)))
     }
 
+    /// 時間がすぎた予定と、もう終わった予定の長さは、終わる時刻に足されない
+    func testPassedAndFinishedPlansDoNotDelayTheEnd() {
+        let running = slot(at(9), at(10), pending: false)
+        let passed = slot(at(10), at(11))
+        let finished = slot(at(12), at(13), pending: false)
+        let last = slot(at(14), at(15))
+        let slots = [running, passed, finished, last]
+        XCTAssertEqual(ScheduleEngine.projectedEnd(slots, busyUntil: at(12), now: at(11, 30)), at(15))
+        XCTAssertEqual(ScheduleEngine.projectedEnd(slots, busyUntil: at(14, 20), now: at(11, 30)), at(15, 20))
+    }
+
+    func testRemarkIgnoresFiveMinutes() {
+        func remark(_ late: Double, _ length: Double) -> String {
+            ScheduleEngine.remark(plannedStart: at(9), plannedDuration: 3600,
+                                  actualStart: at(9).addingTimeInterval(late * 60), actualDuration: length * 60)
+        }
+        XCTAssertEqual(remark(5, 55), "予定どおり")
+        XCTAssertEqual(remark(15, 30), "15分おくれて開始・30分短かった")
+        XCTAssertEqual(remark(-10, 60), "10分早く開始")
+        XCTAssertEqual(remark(0, 130), "1時間10分長かった")
+    }
+
+    func testMorningSummaryComesOnceAfterFourInTheMorning() {
+        let next = Cal.adding(days: 1, to: day)
+        func show(_ last: Date?, _ now: Date, plans: Bool = true) -> Date? {
+            MorningSummary.dayToShow(last: last, now: now) { _ in plans }
+        }
+        XCTAssertNil(show(nil, at(8)), "入れた日は出さない")
+        XCTAssertNil(show(day, at(27, 59)), "朝4時までは前の日のつづき")
+        XCTAssertEqual(show(day, at(28)), day)
+        XCTAssertNil(show(day, at(32), plans: false))
+        XCTAssertNil(show(next, at(32)), "2回目は出さない")
+    }
+
     func testOverlappingPlansGetTheirOwnLanes() {
         let a = slot(at(9), at(11)), b = slot(at(10), at(12)), c = slot(at(12), at(13))
         let lanes = ScheduleEngine.lanes([a, b, c])
@@ -92,6 +126,18 @@ final class ScheduleStoreTests: XCTestCase {
         let stats = store.stats(store.blocks(on: day), now: at(13))
         XCTAssertEqual(stats.percent, 50)
         XCTAssertEqual(stats.over, 30 * 60)
+    }
+
+    func testCheckedPlanWithoutARecordCountsAsDoneButHasNoRemark() {
+        let store = ScheduleStore(inMemory: true)
+        let block = store.add(title: "そうじ", start: at(9), end: at(10))
+        store.markDone(block)
+        let stats = store.stats([block], now: at(11))
+        XCTAssertEqual(stats.percent, 100)
+        XCTAssertEqual(stats.actual, 0)
+        XCTAssertNil(block.remark)
+        store.markNotDone(block)
+        XCTAssertEqual(store.stats([block], now: at(11)).percent, 0)
     }
 
     func testCalendarSyncKeepsWhatTheUserChanged() {

@@ -22,7 +22,7 @@ struct WrapView: View {
             VStack(spacing: 24) {
                 HStack {
                     Text("\(Fmt.dayWithWeekday(now)) \(Fmt.time(now))")
-                        .font(.subheadline.monospacedDigit()).foregroundStyle(Palette.tertiary)
+                        .font(.subheadline.monospacedDigit()).foregroundStyle(Palette.secondary)
                     Spacer()
                     IconButton(symbol: "xmark", label: "とじる") { dismiss() }
                 }
@@ -41,17 +41,18 @@ struct WrapView: View {
                 .accessibilityAddTraits(.isHeader)
 
                 HStack(alignment: .top, spacing: 12) {
-                    figure("実際", Fmt.duration(stats.actual))
-                    figure("のびた", stats.over >= 60 ? Fmt.over(stats.over) : "なし", color: stats.over >= 60 ? Palette.over : .white)
-                    figure("いちばん", longest(blocks, now: now))
+                    FigureCard(title: "実際", value: Fmt.duration(stats.actual))
+                    FigureCard(title: "のびた", value: stats.over >= 60 ? Fmt.over(stats.over) : "なし", color: stats.over >= 60 ? Palette.over : .primary)
+                    FigureCard(title: "いちばん", value: longest(blocks, now: now))
                 }
                 .opacity(isDetail ? 1 : 0)
                 .offset(y: isDetail ? 0 : 12)
                 Button("今週のふりかえりを見る") {
+                    app.reviewMode = .week
                     app.tab = .review
                     dismiss()
                 }
-                .buttonStyle(PillButtonStyle(background: Palette.card))
+                .buttonStyle(PillButtonStyle(isQuiet: true))
                 .opacity(isDetail ? 1 : 0)
             }
             .frame(maxWidth: 480)
@@ -111,7 +112,7 @@ struct WrapView: View {
                     Text("\(percent)").font(.system(size: 56, weight: .bold).monospacedDigit())
                     Text("%").font(.title2.bold())
                 }
-                Text("予定のうちできた").font(.subheadline).foregroundStyle(Palette.tertiary)
+                Text("予定のうちできた").font(.subheadline).foregroundStyle(Palette.secondary)
             }
             .scaleEffect(isBig ? 1 : 0.3)
             .opacity(isBig ? 1 : 0)
@@ -140,7 +141,7 @@ struct WrapView: View {
             var layer = context
             guard index < filled else {
                 layer.rotate(by: .degrees(angle + spin))
-                layer.fill(Path(roundedRect: CGRect(x: -5, y: -120, width: 10, height: 22), cornerRadius: 5), with: .color(Palette.track))
+                layer.fill(Path(roundedRect: CGRect(x: -5, y: -120, width: 10, height: 22), cornerRadius: 5), with: .color(Palette.fill))
                 continue
             }
             let local = max(0, min(1, (time - Double(index) * 0.025) / 2))
@@ -156,7 +157,7 @@ struct WrapView: View {
         }
     }
 
-    private static let confettiColors = [Palette.actual, Palette.actualText, Palette.over, Color.white]
+    private static let confettiColors = [Palette.actual, Palette.actualText, Palette.over, Palette.planDash]
     /// 向き・飛ぶ距離・回り方
     private static let confetti: [(angle: Double, distance: Double, turn: Double)] = [
         (120, 169, -148), (202, 180, -121), (46, 154, -190), (205, 185, -52), (30, 164, 66), (274, 173, -59),
@@ -180,17 +181,6 @@ struct WrapView: View {
             layer.fill(Path(roundedRect: CGRect(x: -3, y: -5, width: 6, height: 10), cornerRadius: 2),
                        with: .color(Self.confettiColors[index % Self.confettiColors.count]))
         }
-    }
-
-    private func figure(_ title: String, _ value: String, color: Color = .white) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.footnote).foregroundStyle(Palette.tertiary)
-            Text(value).font(.headline.monospacedDigit()).foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.6)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .card()
-        .accessibilityElement(children: .combine)
     }
 
     private func longest(_ blocks: [PlanBlock], now: Date) -> String {

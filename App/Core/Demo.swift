@@ -7,6 +7,7 @@ import Foundation
 struct DemoOptions {
     var screen: String
     var nowMinutes: Int
+    var appearance: Appearance?
 
     static var current: DemoOptions? {
         let arguments = ProcessInfo.processInfo.arguments
@@ -15,22 +16,29 @@ struct DemoOptions {
             arguments.firstIndex(of: key).flatMap { $0 + 1 < arguments.count ? arguments[$0 + 1] : nil }
         }
         let parts = (value("-now") ?? "11:40").split(separator: ":").compactMap { Int($0) }
-        return DemoOptions(screen: value("-screen") ?? "today", nowMinutes: parts[0] * 60 + parts[1])
+        return DemoOptions(screen: value("-screen") ?? "today", nowMinutes: parts[0] * 60 + parts[1],
+                           appearance: value("-appearance").flatMap(Appearance.init))
     }
 
     func apply(to app: AppModel) {
         let today = Cal.startOfDay(Date())
         AppClock.offset = Cal.time(nowMinutes, on: today).timeIntervalSince(Date())
         app.selectedDay = today
+        app.reviewDay = today
+        if let appearance { app.settings.appearance = appearance }
         guard screen != "login" else { return }
         app.settings.didPassLogin = true
         guard screen != "onboarding" else { return }
         app.settings.didOnboard = true
+        app.settings.didSeeGuide = screen != "guide"
         seed(app.store, today: today)
         switch screen {
         case "day": app.tab = .calendar
         case "month": app.tab = .calendar; app.calendarMode = .month
-        case "week": app.tab = .review
+        case "review": app.tab = .review
+        case "week": app.tab = .review; app.reviewMode = .week
+        case "reviewMonth": app.tab = .review; app.reviewMode = .month
+        case "morning": app.settings.lastMorningDay = Cal.adding(days: -1, to: today)
         case "timer": app.timerBlock = app.nextBlock()
         case "wrap": app.isShowingWrap = true
         default: break

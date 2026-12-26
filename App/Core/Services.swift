@@ -13,6 +13,7 @@ final class AppSettings {
     @ObservationIgnored private let defaults: UserDefaults
 
     var didPassLogin: Bool { didSet { defaults.set(didPassLogin, forKey: "didPassLogin") } }
+    var didSeeGuide: Bool { didSet { defaults.set(didSeeGuide, forKey: "didSeeGuide") } }
     var didOnboard: Bool { didSet { defaults.set(didOnboard, forKey: "didOnboard") } }
     /// 1日を終えたい時刻（0時からの分）
     var goalMinutes: Int { didSet { defaults.set(goalMinutes, forKey: "goalMinutes") } }
@@ -21,6 +22,9 @@ final class AppSettings {
     var notificationsOn: Bool { didSet { defaults.set(notificationsOn, forKey: "notificationsOn") } }
     var lockScreenTimerOn: Bool { didSet { defaults.set(lockScreenTimerOn, forKey: "lockScreenTimerOn") } }
     var focusHintOn: Bool { didSet { defaults.set(focusHintOn, forKey: "focusHintOn") } }
+    var appearance: Appearance { didSet { defaults.set(appearance.rawValue, forKey: "appearance") } }
+    /// 朝のまとめを最後に確かめた日。空なら、この機能を入れた最初の日。
+    var lastMorningDay: Date? { didSet { defaults.set(lastMorningDay, forKey: "lastMorningDay") } }
     /// 「おつかれさまでした」を最後に見た日。動きは1日に1回だけ。
     var lastWrapDay: Date? { didSet { defaults.set(lastWrapDay, forKey: "lastWrapDay") } }
     /// 計っている途中の予定。アプリが閉じられても続きから計れるように残す。
@@ -30,12 +34,15 @@ final class AppSettings {
         self.defaults = defaults
         didPassLogin = defaults.bool(forKey: "didPassLogin")
         didOnboard = defaults.bool(forKey: "didOnboard")
+        didSeeGuide = defaults.bool(forKey: "didSeeGuide")
         goalMinutes = defaults.object(forKey: "goalMinutes") as? Int ?? 23 * 60
         aiChoice = defaults.string(forKey: "aiChoice").flatMap(AIChoice.init)
         calendarOn = defaults.bool(forKey: "calendarOn")
         notificationsOn = defaults.bool(forKey: "notificationsOn")
         lockScreenTimerOn = defaults.object(forKey: "lockScreenTimerOn") as? Bool ?? true
         focusHintOn = defaults.bool(forKey: "focusHintOn")
+        appearance = defaults.string(forKey: "appearance").flatMap(Appearance.init) ?? .system
+        lastMorningDay = defaults.object(forKey: "lastMorningDay") as? Date
         lastWrapDay = defaults.object(forKey: "lastWrapDay") as? Date
         activeBlockID = defaults.string(forKey: "activeBlockID").flatMap(UUID.init)
     }
@@ -48,12 +55,15 @@ final class AppSettings {
     func reset() {
         didPassLogin = false
         didOnboard = false
+        didSeeGuide = false
         goalMinutes = 23 * 60
         aiChoice = nil
         calendarOn = false
         notificationsOn = false
         lockScreenTimerOn = true
         focusHintOn = false
+        appearance = .system
+        lastMorningDay = nil
         lastWrapDay = nil
         activeBlockID = nil
     }

@@ -1,11 +1,5 @@
 import SwiftUI
 
-struct WeekView: View {
-    var body: some View {
-        AdaptiveSplit { WeekMain() } side: { SidePanel() }
-    }
-}
-
 private struct DayTotals: Identifiable {
     let id: Date
     let stats: PlanStats
@@ -13,12 +7,7 @@ private struct DayTotals: Identifiable {
     let planned: TimeInterval
 }
 
-private struct ItemTotals: Identifiable {
-    let id: String
-    let stats: PlanStats
-}
-
-private struct WeekMain: View {
+struct WeekReview: View {
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 0 が今週、-1 が先週
@@ -37,34 +26,20 @@ private struct WeekMain: View {
         let total = app.store.stats(blocks, now: now)
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                header(start)
+                ReviewHeader(title: "\(Fmt.day(start))〜\(Fmt.day(Cal.adding(days: 6, to: start)))", unit: "週",
+                             canGoNext: offset < 0) { change(by: $0) }
                 sentence(total)
                 chart(days(blocks, start: start, now: now))
-                items(blocks, now: now)
+                ItemTotalsList(blocks: blocks, now: now)
                 if total.planned > 0 {
                     ShareLink(item: consultation(blocks, start: start, total: total, now: now)) {
                         Label("AIに来週の計画を相談する", systemImage: "square.and.arrow.up")
                     }
-                    .buttonStyle(PillButtonStyle(background: Palette.card))
+                    .buttonStyle(PillButtonStyle(isQuiet: true))
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 8)
             .padding(.bottom, 24)
-        }
-    }
-
-    private func header(_ start: Date) -> some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("\(Fmt.day(start))〜\(Fmt.day(Cal.adding(days: 6, to: start)))")
-                    .font(.subheadline.monospacedDigit()).foregroundStyle(Palette.tertiary)
-                Text("ふりかえり").font(.largeTitle.bold())
-            }
-            Spacer()
-            IconButton(symbol: "chevron.left", label: "前の週") { change(by: -1) }
-            IconButton(symbol: "chevron.right", label: "次の週") { change(by: 1) }
-                .disabled(offset == 0).opacity(offset == 0 ? 0.3 : 1)
         }
     }
 
@@ -103,7 +78,7 @@ private struct WeekMain: View {
                             .opacity(leaving == 0 ? 1 : 0)
                             .animation(leaving == 0 || reduceMotion ? nil : .easeIn(duration: 0.25).delay(Double(index) * 0.03), value: leaving)
                         Text(Fmt.shortWeekday(day.id)).font(.caption)
-                            .foregroundStyle(Cal.isSameDay(day.id, AppClock.now) ? .white : Palette.tertiary)
+                            .foregroundStyle(Cal.isSameDay(day.id, AppClock.now) ? .primary : Palette.secondary)
                     }
                     .frame(maxWidth: .infinity)
                     .accessibilityElement(children: .ignore)
@@ -150,7 +125,7 @@ private struct WeekMain: View {
             if isOver {
                 Text(Fmt.over(day.stats.over))
                     .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(.black)
+                    .foregroundStyle(Palette.onOver)
                     .padding(.horizontal, 4)
                     .padding(.vertical, 2)
                     .background(Palette.over, in: .rect(cornerRadius: 8))
@@ -199,41 +174,6 @@ private struct WeekMain: View {
         var text = "\(Fmt.dayWithWeekday(day.id))、予定\(Fmt.duration(day.planned))、実際\(Fmt.duration(day.stats.actual))"
         if day.stats.over >= 60 { text += "、\(Fmt.duration(day.stats.over))のびた" }
         return text
-    }
-
-    // MARK: 項目ごと
-
-    @ViewBuilder
-    private func items(_ blocks: [PlanBlock], now: Date) -> some View {
-        let totals = Dictionary(grouping: blocks, by: \.title)
-            .map { ItemTotals(id: $0.key, stats: app.store.stats($0.value, now: now)) }
-            .filter { $0.stats.planned > 0 }
-            .sorted { ($0.stats.planned, $1.id) > ($1.stats.planned, $0.id) }
-        if !totals.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("項目ごと（実際 / 予定）").font(.footnote.weight(.semibold)).foregroundStyle(Palette.tertiary)
-                    .padding(.leading, 4)
-                VStack(spacing: 0) {
-                    ForEach(totals) { item in
-                        HStack(spacing: 12) {
-                            Text(item.id).font(.body).lineLimit(1)
-                            Spacer(minLength: 0)
-                            Text("\(Fmt.duration(item.stats.actual)) / \(Fmt.duration(item.stats.planned))")
-                                .font(.footnote).foregroundStyle(Palette.secondary).lineLimit(1).minimumScaleFactor(0.8)
-                            Text("\(item.stats.percent ?? 0)%")
-                                .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.actualText)
-                                .frame(width: 48, alignment: .trailing)
-                        }
-                        .monospacedDigit()
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 48)
-                        .overlay(alignment: .bottom) { if item.id != totals.last?.id { Palette.line.frame(height: 1) } }
-                        .accessibilityElement(children: .combine)
-                    }
-                }
-                .card()
-            }
-        }
     }
 
     private func days(_ blocks: [PlanBlock], start: Date, now: Date) -> [DayTotals] {

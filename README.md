@@ -10,7 +10,7 @@ Xcode の中での名前は PlanShift、ホーム画面に出る名前は MyStud
 
 見本データで動かすとき（シミュレータだけ・App Store版には入らない）:
 Xcode の Product > Scheme > Edit Scheme > Run > Arguments に `-demo` を足す。
-`-screen today|day|month|week|timer|wrap|login|onboarding` と `-now 14:10` で、画面と時刻も選べる。
+`-screen today|guide|day|month|review|week|reviewMonth|morning|timer|wrap|login|onboarding` と `-now 14:10`、`-appearance light|dark` で、画面・時刻・明るさも選べる。
 
 ## フォルダ
 - `App/Core` … 計算（ScheduleEngine）、保存（ScheduleStore）、カレンダー・通知・ログイン（Services）
