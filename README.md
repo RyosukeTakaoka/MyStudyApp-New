@@ -26,3 +26,12 @@ Xcode の Product > Scheme > Edit Scheme > Run > Arguments に `-demo` を足す
 - AI（MCP）から届いた予定 … `ScheduleStore.sync(_:source:from:to:)`
 - 同期 … `PlanBlock` と `ActualSession` は、もう id・updatedAt・deletedAt を持っている
 - ホーム画面のウィジェット … `LiveActivity/TimerLiveActivity.swift` の `WidgetBundle`
+
+## TestFlight に送る
+
+Mac の上だけで動く。`scripts/asc-api-key.env`（App Store Connect の API キー）が必要。GitHub には上げない。
+
+```bash
+scripts/release.sh --check   # 準備の確認だけ
+scripts/release.sh           # 組み立てて送る
+```

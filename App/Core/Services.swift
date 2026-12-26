@@ -179,67 +179,52 @@ enum LiveActivityService {
 final class AccountStore {
     private var appleUserID: String?
     private var appleName: String?
-    private var web: WebAccount?
-    /// いま使える、Apple以外のログイン方法
-    private(set) var webMethods: [WebMethod] = []
-    @ObservationIgnored private let service = WebSignIn()
+    private var google: GoogleAccount?
+    /// Googleのボタンを出せるか
+    private(set) var canUseGoogle = false
+    @ObservationIgnored private let service = GoogleSignIn()
     @ObservationIgnored private let isDemo: Bool
 
     init(isDemo: Bool) {
         self.isDemo = isDemo
         guard !isDemo else {
-            webMethods = WebMethod.allCases
+            canUseGoogle = true
             return
         }
         appleUserID = Keychain.read("appleUserID")
         appleName = Keychain.read("appleUserName")
-        web = Keychain.read("webAccount").flatMap { try? JSONDecoder().decode(WebAccount.self, from: Data($0.utf8)) }
+        google = Keychain.read("googleAccount").flatMap { try? JSONDecoder().decode(GoogleAccount.self, from: Data($0.utf8)) }
     }
 
-    var isSignedIn: Bool { appleUserID != nil || web != nil }
-    var name: String? { web?.label ?? appleName }
-    var methodLabel: String { web?.method.label ?? "Apple" }
+    var isSignedIn: Bool { appleUserID != nil || google != nil }
+    var name: String? { google?.label ?? appleName }
+    var isGoogle: Bool { google != nil }
+    var methodLabel: String { isGoogle ? "Google" : "Apple" }
 
-    // MARK: Google とメール
+    // MARK: Google
 
-    func loadWebMethods() async {
+    func checkGoogle() async {
         guard !isDemo else { return }
-        webMethods = await service.methods()
+        canUseGoogle = await service.isAvailable()
     }
 
-    func beginGoogle() -> URL { service.googleURL(verifier: newVerifier(for: .google)) }
-
-    func sendLoginLink(to email: String) async -> Bool {
-        guard !isDemo else { return true }
-        return (try? await service.sendLink(to: email, verifier: newVerifier(for: .email))) != nil
-    }
-
-    /// Google の画面や、メールのリンクから戻ってきた時
-    func finishWebSignIn(_ url: URL) async -> Bool {
-        guard let verifier = Keychain.read("webVerifier"), let method = Keychain.read("webMethod").flatMap(WebMethod.init),
-              let account = try? await service.finish(url, verifier: verifier, method: method) else { return false }
-        Keychain.delete("webVerifier")
+    /// `openBrowser` は、ログインの画面を開いて、戻ってきたリンクを返す。
+    func signInWithGoogle(openBrowser: (URL) async throws -> URL) async throws {
+        let verifier = GoogleSignIn.makeVerifier()
+        let back = try await openBrowser(service.startURL(verifier: verifier))
+        let account = try await service.finish(back, verifier: verifier)
         signOut()
         save(account)
-        return true
     }
 
-    /// メールのリンクは、アプリが一度終わったあとに押されることもあるので、合言葉をしまっておく。
-    private func newVerifier(for method: WebMethod) -> String {
-        let verifier = WebSignIn.makeVerifier()
-        Keychain.write("webVerifier", verifier)
-        Keychain.write("webMethod", method.rawValue)
-        return verifier
-    }
-
-    private func save(_ account: WebAccount) {
-        web = account
-        if let data = try? JSONEncoder().encode(account) { Keychain.write("webAccount", String(decoding: data, as: UTF8.self)) }
+    private func save(_ account: GoogleAccount) {
+        google = account
+        if let data = try? JSONEncoder().encode(account) { Keychain.write("googleAccount", String(decoding: data, as: UTF8.self)) }
     }
 
     /// サーバーにあるアカウントを消す。Appleでログインした人の情報は端末の中だけなので、何もしない。
     func deleteFromServer() async throws {
-        guard var account = web else { return }
+        guard var account = google else { return }
         let tokens = try await service.accessToken(for: account)
         account.refreshToken = tokens.refresh
         save(account)
@@ -263,14 +248,14 @@ final class AccountStore {
     }
 
     func signOut() {
-        let old = web
+        let old = google
         appleUserID = nil
         appleName = nil
-        web = nil
+        google = nil
         guard !isDemo else { return }
         Keychain.delete("appleUserID")
         Keychain.delete("appleUserName")
-        Keychain.delete("webAccount")
+        Keychain.delete("googleAccount")
         // サーバーに残るログインの記録も消す。通信できなくても、この端末からはもうログアウトしている。
         if let old {
             Task { [service] in

@@ -92,7 +92,7 @@ struct AccountView: View {
                     Text("アカウントとデータの削除").font(.headline)
                     Text("予定、実際の記録、設定、ログイン情報をすべて消します。元にはもどせません。iPhoneのカレンダーの予定は消えません。")
                         .font(.subheadline).foregroundStyle(Palette.secondary)
-                    if app.account.isSignedIn, app.account.methodLabel == "Apple" {
+                    if app.account.isSignedIn, !app.account.isGoogle {
                         Text("Appleとのつながりは、設定アプリの 自分の名前 →「Appleでサインイン」からも解除できます。")
                             .font(.footnote).foregroundStyle(Palette.secondary)
                     }

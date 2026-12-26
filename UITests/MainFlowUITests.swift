@@ -158,21 +158,11 @@ final class MainFlowUITests: XCTestCase {
         app.buttons["iPhoneに合わせる"].tap()
     }
 
-    func testLoginOffersGoogleAndEmail() {
+    func testLoginOffersGoogle() {
         let app = launch("login")
-        let email = app.buttons["signIn-email"]
-        XCTAssertTrue(email.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["signIn-google"].exists)
+        XCTAssertTrue(app.buttons["signInGoogle"].waitForExistence(timeout: 10))
         sleep(3)
         snapshot("login")
-        email.tap()
-        let field = app.textFields["メールアドレス"]
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.tap()
-        field.typeText("test@example.com")
-        snapshot("email")
-        app.buttons["リンクを送る"].tap()
-        XCTAssertTrue(app.staticTexts["メールを送りました"].waitForExistence(timeout: 5))
     }
 
     func testMonthDayOpensTheDayScreen() {

@@ -1,29 +1,16 @@
 import CryptoKit
 import Foundation
 
-/// Apple以外のログイン方法
-enum WebMethod: String, Codable, CaseIterable {
-    case google, email
-
-    var label: String {
-        switch self {
-        case .google: "Google"
-        case .email: "メール"
-        }
-    }
-}
-
-/// Google かメールでログインした人。キーチェーンに入れておく。
-struct WebAccount: Codable, Equatable {
+/// Googleでログインした人。キーチェーンに入れておく。
+struct GoogleAccount: Codable, Equatable {
     let id: String
-    let method: WebMethod
     let label: String?
     var refreshToken: String
 }
 
-/// Supabase のログインの窓口。合言葉（PKCE）を使うので、リンクだけを盗まれてもログインできない。
-struct WebSignIn {
-    /// Supabase の Redirect URLs に `redirect` を登録し、メールのリンクからアプリに戻れることを確かめたら true にする。
+/// Supabase を通したGoogleログインの窓口。合言葉（PKCE）を使うので、戻り先のリンクだけを盗まれてもログインできない。
+struct GoogleSignIn {
+    /// Supabase の Redirect URLs に `redirect` を登録し、アプリに戻れることを確かめたら true にする。
     /// false の間は、押しても最後まで進めないボタンを出さない。
     static let isRedirectReady = false
     static let scheme = "mystudyapp-v2"
@@ -48,35 +35,29 @@ struct WebSignIn {
         let user: User
     }
 
-    /// サーバーでオンになっている方法だけを返す。
-    func methods() async -> [WebMethod] {
+    /// サーバーでGoogleがオンになっているか
+    func isAvailable() async -> Bool {
         guard Self.isRedirectReady, let data = try? await send("auth/v1/settings", method: "GET"),
-              let settings = try? JSONDecoder().decode(Settings.self, from: data) else { return [] }
-        return WebMethod.allCases.filter { settings.external[$0.rawValue] == true }
+              let settings = try? JSONDecoder().decode(Settings.self, from: data) else { return false }
+        return settings.external["google"] == true
     }
 
-    func googleURL(verifier: String) -> URL {
+    func startURL(verifier: String) -> URL {
         url("auth/v1/authorize", query: ["provider": "google", "redirect_to": Self.redirect,
                                          "code_challenge": Self.challenge(verifier), "code_challenge_method": "s256"])
     }
 
-    func sendLink(to email: String, verifier: String) async throws {
-        try await send("auth/v1/otp", query: ["redirect_to": Self.redirect],
-                       body: ["email": email, "create_user": true,
-                              "code_challenge": Self.challenge(verifier), "code_challenge_method": "s256"])
-    }
-
     /// 戻ってきたリンクの中の番号を、ログインの情報と引きかえる。
-    func finish(_ url: URL, verifier: String, method: WebMethod) async throws -> WebAccount {
+    func finish(_ url: URL, verifier: String) async throws -> GoogleAccount {
         guard let code = Self.code(in: url) else { throw Failure.badLink }
         let data = try await send("auth/v1/token", query: ["grant_type": "pkce"], body: ["auth_code": code, "code_verifier": verifier])
         let session = try JSONDecoder().decode(Session.self, from: data)
-        return WebAccount(id: session.user.id, method: method, label: session.user.user_metadata?.full_name ?? session.user.email,
-                          refreshToken: session.refresh_token)
+        return GoogleAccount(id: session.user.id, label: session.user.user_metadata?.full_name ?? session.user.email,
+                             refreshToken: session.refresh_token)
     }
 
     /// 使うたびに新しい鍵に変わるので、受け取ったらすぐ保存する。
-    func accessToken(for account: WebAccount) async throws -> (access: String, refresh: String) {
+    func accessToken(for account: GoogleAccount) async throws -> (access: String, refresh: String) {
         let data = try await send("auth/v1/token", query: ["grant_type": "refresh_token"], body: ["refresh_token": account.refreshToken])
         let session = try JSONDecoder().decode(Session.self, from: data)
         return (session.access_token, session.refresh_token)

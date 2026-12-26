@@ -37,9 +37,6 @@ targets:
         CFBundleDisplayName: MyStudyApp
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        CFBundleURLTypes:
-          - CFBundleURLName: login
-            CFBundleURLSchemes: [mystudyapp-v2]
         UILaunchScreen:
           UIColorName: LaunchBackground
         NSSupportsLiveActivities: true
