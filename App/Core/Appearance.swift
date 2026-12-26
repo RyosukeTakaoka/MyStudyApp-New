@@ -7,7 +7,7 @@ enum Appearance: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .system: "iPhoneに合わせる"
+        case .system: "端末に合わせる"
         case .light: "ライト"
         case .dark: "ダーク"
         }

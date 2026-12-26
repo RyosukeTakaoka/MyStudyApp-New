@@ -456,7 +456,7 @@ final class MainFlowUITests: XCTestCase {
         app.buttons["ダーク"].tap()
         sleep(1)
         snapshot("settingsDark")
-        app.buttons["iPhoneに合わせる"].tap()
+        app.buttons["端末に合わせる"].tap()
     }
 
     func testLoginOffersGoogle() {

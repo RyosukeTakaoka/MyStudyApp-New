@@ -24,7 +24,7 @@ struct HoldDragGesture: UIGestureRecognizerRepresentable {
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
-        let y = recognizer.location(in: nil).y
+        let y = recognizer.location(in: recognizer.view?.window).y
         switch recognizer.state {
         case .began:
             context.coordinator.startY = y
@@ -425,6 +425,7 @@ struct DayTimeline: View {
                 .padding(.vertical, 2)
                 .frame(width: laneWidth, height: max(18, CGFloat(rest / 3600) * hourHeight - 2), alignment: .bottomLeading)
                 .background(tint.opacity(isDark ? 0.3 : 0.18), in: .rect(cornerRadius: 10))
+                .background(Palette.background, in: .rect(cornerRadius: 10))
                 .offset(x: x + CGFloat(lane.lane) * (laneWidth + 4), y: y(now, hours))
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
