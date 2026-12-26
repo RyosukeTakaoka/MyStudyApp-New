@@ -3,7 +3,7 @@ import SwiftUI
 /// 5 おつかれさま：予定のかけらがうず巻いて輪になり、紙ふぶきがはじける。動くのは1日に1回だけ。
 struct WrapView: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducesMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
     @State private var startedAt: Date?
     @State private var isBig = false

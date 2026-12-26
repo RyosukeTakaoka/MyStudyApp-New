@@ -23,7 +23,7 @@ struct SignInButtons: View {
                 .accessibilityIdentifier("signInGoogle")
             }
         }
-        .task { await app.account.checkGoogle() }
+        .task { await app.account.checkProviders() }
     }
 
     private func signInWithGoogle() {
@@ -32,7 +32,7 @@ struct SignInButtons: View {
             defer { isBusy = false }
             do {
                 try await app.account.signInWithGoogle {
-                    try await webSession.authenticate(using: $0, callback: .customScheme(GoogleSignIn.scheme), additionalHeaderFields: [:])
+                    try await webSession.authenticate(using: $0, callback: .customScheme(AccountAPI.scheme), additionalHeaderFields: [:])
                 }
                 onFinish(true)
             } catch {

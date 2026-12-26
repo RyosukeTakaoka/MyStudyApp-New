@@ -46,7 +46,7 @@ struct ConnectorCard: View {
         if app.connector.didExpire {
             Text("前のURLは使えなくなりました。新しく作ってください。").font(.subheadline).foregroundStyle(Palette.over)
         }
-        Text("URLを作ってAIに貼ると、AIが立てた予定がこのアプリに届きます。").font(.subheadline)
+        Text("URLを作ってAIに貼ると、AIが立てた予定がこのアプリに届きます。つないだ後に許可すれば、実際にかかった時間もAIが読んで、つぎの計画に生かせます。").font(.subheadline)
         Text("予定の名前と時刻は、アプリが受け取るまでサーバーに置かれ、受け取ったら消えます。")
             .font(.footnote).foregroundStyle(Palette.secondary)
         Button(isWorking ? "作っています" : "URLを作る") { run { try await app.connector.create(app.connectorProfile) } }
@@ -79,8 +79,21 @@ struct ConnectorCard: View {
         }
         .buttonStyle(PillButtonStyle(isQuiet: true))
         .accessibilityIdentifier("copyConnector")
-        Text("このURLを知っている人は、あなたの予定に書きこめます。人に見せないでください。")
+        Text("このURLを知っている人は、あなたの予定に書きこめます\(app.settings.sharesWithAI ? "し、読むこともできます" : "")。人に見せないでください。")
             .font(.footnote).foregroundStyle(Palette.over)
+        Palette.line.frame(height: 1)
+        Toggle(isOn: Binding(get: { app.settings.sharesWithAI }, set: { on in
+            app.settings.sharesWithAI = on
+            Task { await app.shareWithAI() }
+        })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("AIが予定と記録を読めるようにする").font(.body)
+                Text("実際にかかった時間を見て、つぎの計画を直してもらえます。前の4週間と先の2週間の予定・実際の時間・ラベル・メモ・今週のタスク・動いているタイマーの写しを、サーバーに置きます。このURLを知っているAIや人だけが読めます。オフにすると、写しは消えます。")
+                    .font(.footnote).foregroundStyle(Palette.secondary)
+            }
+        }
+        .tint(Palette.actual)
+        .accessibilityIdentifier("shareWithAI")
         Palette.line.frame(height: 1)
         steps
     }
@@ -139,6 +152,7 @@ struct NumberedStep: View {
 
 /// AIから予定が届いた時に、タブの上に少しだけ出る知らせ
 struct ArrivedBanner: View {
+    @Environment(\.reducesMotion) private var reduceMotion
     @Environment(AppModel.self) private var app
 
     var body: some View {
@@ -156,7 +170,7 @@ struct ArrivedBanner: View {
                 .task(id: count) {
                     AccessibilityNotification.Announcement("AIから予定が\(count)件届きました").post()
                     guard (try? await Task.sleep(for: .seconds(5))) != nil else { return }
-                    withAnimation { app.arrivedPlans = nil }
+                    withAnimation(reduceMotion ? nil : .default) { app.arrivedPlans = nil }
                 }
         }
     }

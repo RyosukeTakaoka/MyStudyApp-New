@@ -1,5 +1,4 @@
 import ActivityKit
-import AuthenticationServices
 import EventKit
 import Foundation
 import Observation
@@ -16,12 +15,27 @@ final class AppSettings {
     var didSeeGuide: Bool { didSet { defaults.set(didSeeGuide, forKey: "didSeeGuide") } }
     var didOnboard: Bool { didSet { defaults.set(didOnboard, forKey: "didOnboard") } }
     /// 1日を終えたい時刻（0時からの分）
-    var goalMinutes: Int { didSet { defaults.set(goalMinutes, forKey: "goalMinutes") } }
+    var goalMinutes: Int { didSet { defaults.set(goalMinutes, forKey: "goalMinutes"); goalChanged(oldValue != goalMinutes) } }
     /// 1日に集中したい時間（分）。平日と土日で分ける。
-    var weekdayFocusMinutes: Int { didSet { defaults.set(weekdayFocusMinutes, forKey: "weekdayFocusMinutes") } }
-    var weekendFocusMinutes: Int { didSet { defaults.set(weekendFocusMinutes, forKey: "weekendFocusMinutes") } }
+    var weekdayFocusMinutes: Int {
+        didSet { defaults.set(weekdayFocusMinutes, forKey: "weekdayFocusMinutes"); goalChanged(oldValue != weekdayFocusMinutes) }
+    }
+    var weekendFocusMinutes: Int {
+        didSet { defaults.set(weekendFocusMinutes, forKey: "weekendFocusMinutes"); goalChanged(oldValue != weekendFocusMinutes) }
+    }
+    /// 上の3つの目標を最後に直した時刻（ミリ秒）と、まだサーバーに送っていないしるし
+    private(set) var goalsUpdated: Int64 { didSet { defaults.set(goalsUpdated, forKey: "goalsUpdated") } }
+    var goalsNeedSync: Bool { didSet { defaults.set(goalsNeedSync, forKey: "goalsNeedSync") } }
     /// 予定が始まる5分前の知らせ
     var remindBeforeOn: Bool { didSet { defaults.set(remindBeforeOn, forKey: "remindBeforeOn") } }
+    /// 予定から10分ずれた時の知らせ
+    var remindLateOn: Bool { didSet { defaults.set(remindLateOn, forKey: "remindLateOn") } }
+    /// 日の画面の、1時間の高さ。2本の指で変える。
+    var hourHeight: Double { didSet { defaults.set(hourHeight, forKey: "hourHeight") } }
+    /// 画面の動きを少なくする
+    var reducesMotion: Bool { didSet { defaults.set(reducesMotion, forKey: "reducesMotion") } }
+    /// AIが、予定と実際の記録を読めるようにする
+    var sharesWithAI: Bool { didSet { defaults.set(sharesWithAI, forKey: "sharesWithAI") } }
     var aiChoice: AIChoice? { didSet { defaults.set(aiChoice?.rawValue, forKey: "aiChoice") } }
     var calendarOn: Bool { didSet { defaults.set(calendarOn, forKey: "calendarOn") } }
     var notificationsOn: Bool { didSet { defaults.set(notificationsOn, forKey: "notificationsOn") } }
@@ -32,8 +46,10 @@ final class AppSettings {
     var lastMorningDay: Date? { didSet { defaults.set(lastMorningDay, forKey: "lastMorningDay") } }
     /// 「おつかれさまでした」を最後に見た日。動きは1日に1回だけ。
     var lastWrapDay: Date? { didSet { defaults.set(lastWrapDay, forKey: "lastWrapDay") } }
-    /// 計っている途中の予定。アプリが閉じられても続きから計れるように残す。
-    var activeBlockID: UUID? { didSet { defaults.set(activeBlockID?.uuidString, forKey: "activeBlockID") } }
+    /// この端末で始めたタイマー。知らせとロック画面の札は、始めた端末にだけ出す。
+    var localTimers: Set<UUID> { didSet { defaults.set(localTimers.map(\.uuidString), forKey: "localTimers") } }
+    /// 前の版が、計っている途中の予定を書いていた場所
+    var oldActiveBlockID: UUID? { didSet { defaults.set(oldActiveBlockID?.uuidString, forKey: "activeBlockID") } }
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
@@ -44,6 +60,13 @@ final class AppSettings {
         weekdayFocusMinutes = defaults.object(forKey: "weekdayFocusMinutes") as? Int ?? 4 * 60
         weekendFocusMinutes = defaults.object(forKey: "weekendFocusMinutes") as? Int ?? 8 * 60
         remindBeforeOn = defaults.bool(forKey: "remindBeforeOn")
+        remindLateOn = defaults.bool(forKey: "remindLateOn")
+        reducesMotion = defaults.bool(forKey: "reducesMotion")
+        hourHeight = defaults.object(forKey: "hourHeight") as? Double ?? 120
+        sharesWithAI = defaults.bool(forKey: "sharesWithAI")
+        // 前の版で目標を変えていた人の分も、はじめてログインした時に送る
+        goalsUpdated = defaults.object(forKey: "goalsUpdated") as? Int64 ?? (defaults.object(forKey: "goalMinutes") == nil ? 0 : 1)
+        goalsNeedSync = defaults.object(forKey: "goalsNeedSync") as? Bool ?? true
         aiChoice = defaults.string(forKey: "aiChoice").flatMap(AIChoice.init)
         calendarOn = defaults.bool(forKey: "calendarOn")
         notificationsOn = defaults.bool(forKey: "notificationsOn")
@@ -52,7 +75,8 @@ final class AppSettings {
         appearance = defaults.string(forKey: "appearance").flatMap(Appearance.init) ?? .system
         lastMorningDay = defaults.object(forKey: "lastMorningDay") as? Date
         lastWrapDay = defaults.object(forKey: "lastWrapDay") as? Date
-        activeBlockID = defaults.string(forKey: "activeBlockID").flatMap(UUID.init)
+        localTimers = Set((defaults.stringArray(forKey: "localTimers") ?? []).compactMap(UUID.init))
+        oldActiveBlockID = defaults.string(forKey: "activeBlockID").flatMap(UUID.init)
     }
 
     /// 夜中の 0:30 などは、次の日の時刻として数える（朝5時まで）
@@ -64,6 +88,23 @@ final class AppSettings {
         TimeInterval(Cal.calendar.isDateInWeekend(day) ? weekendFocusMinutes : weekdayFocusMinutes) * 60
     }
 
+    private func goalChanged(_ isNew: Bool) {
+        guard isNew else { return }
+        goalsUpdated = max(Date.now.milliseconds, goalsUpdated + 1)
+        goalsNeedSync = true
+    }
+
+    /// ほかの端末で変えた目標を入れる
+    func applyGoals(finish: Int, weekday: Int, weekend: Int, updated: Int64) -> Bool {
+        guard goalsNeedSync ? updated > goalsUpdated : updated != goalsUpdated else { return false }
+        goalMinutes = finish
+        weekdayFocusMinutes = weekday
+        weekendFocusMinutes = weekend
+        goalsUpdated = updated
+        goalsNeedSync = false
+        return true
+    }
+
     func reset() {
         didPassLogin = false
         didOnboard = false
@@ -72,6 +113,10 @@ final class AppSettings {
         weekdayFocusMinutes = 4 * 60
         weekendFocusMinutes = 8 * 60
         remindBeforeOn = false
+        remindLateOn = false
+        reducesMotion = false
+        hourHeight = 120
+        sharesWithAI = false
         aiChoice = nil
         calendarOn = false
         notificationsOn = false
@@ -80,7 +125,9 @@ final class AppSettings {
         appearance = .system
         lastMorningDay = nil
         lastWrapDay = nil
-        activeBlockID = nil
+        localTimers = []
+        goalsUpdated = 0
+        goalsNeedSync = true
     }
 }
 
@@ -113,7 +160,8 @@ final class CalendarReader {
         let predicate = store.predicateForEvents(withStart: from, end: to, calendars: nil)
         return store.events(matching: predicate).compactMap { event in
             guard !event.isAllDay, event.status != .canceled, event.startDate >= from,
-                  let identifier = event.eventIdentifier,
+                  // iPhoneとiPadで同じになる方の番号
+                  let identifier = event.calendarItemExternalIdentifier ?? event.eventIdentifier,
                   event.endDate > event.startDate,
                   event.endDate.timeIntervalSince(event.startDate) < 24 * 3600,
                   !Self.isDeclined(event) else { return nil }
@@ -132,181 +180,91 @@ final class CalendarReader {
 // MARK: - 通知
 
 enum NotificationService {
-    private static let timerID = "timer-end"
+    private static let timerPrefix = "timer-end-"
+    private static let planPrefix = "plan-"
+    private static var center: UNUserNotificationCenter { .current() }
 
     static func requestAccess() async -> Bool {
-        (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
+        (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
     }
 
-    static func scheduleTimerEnd(title: String, after seconds: TimeInterval, next: PlanBlock?) {
+    static func scheduleTimerEnd(_ block: PlanBlock, after seconds: TimeInterval, next: PlanBlock?) {
+        guard seconds > 1 else { return }
+        add(timerPrefix + block.id.uuidString, after: seconds, title: "「\(block.title)」の予定時間になりました",
+            body: next.map { "つぎは \($0.title)（\(Fmt.time($0.start))）です。" } ?? "今日の予定はこれで最後です。")
+    }
+
+    static func cancelTimerEnd(_ id: UUID) {
+        center.removePendingNotificationRequests(withIdentifiers: [timerPrefix + id.uuidString])
+    }
+
+    static func cancelEverything() { center.removeAllPendingNotificationRequests() }
+
+    /// 予定の知らせを、まとめて入れ直す
+    static func replacePlanReminders(_ reminders: [Reminder]) async {
+        let old = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(planPrefix) }
+        center.removePendingNotificationRequests(withIdentifiers: old)
+        for reminder in reminders { add(reminder.id, after: reminder.date.timeIntervalSince(AppClock.now), title: reminder.title, body: reminder.body) }
+    }
+
+    private static func add(_ id: String, after seconds: TimeInterval, title: String, body: String) {
         guard seconds > 1 else { return }
         let content = UNMutableNotificationContent()
-        content.title = "「\(title)」の予定時間になりました"
-        content.body = next.map { "つぎは \($0.title)（\(Fmt.time($0.start))）です。" } ?? "今日の予定はこれで最後です。"
+        content.title = title
+        content.body = body
         content.sound = .default
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: timerID, content: content, trigger: trigger))
-    }
-
-    static func cancelTimerEnd() {
-        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [timerID])
-    }
-
-    private static let planPrefix = "plan-"
-
-    /// 始まる5分前の知らせを、まとめて入れ直す
-    static func replacePlanReminders(_ plans: [(id: UUID, title: String, start: Date)]) {
-        let center = UNUserNotificationCenter.current()
-        center.getPendingNotificationRequests { requests in
-            center.removePendingNotificationRequests(withIdentifiers: requests.map(\.identifier).filter { $0.hasPrefix(planPrefix) })
-            for plan in plans {
-                let seconds = plan.start.addingTimeInterval(-5 * 60).timeIntervalSinceNow
-                guard seconds > 1 else { continue }
-                let content = UNMutableNotificationContent()
-                content.title = "5分後に「\(plan.title)」"
-                content.body = "\(Fmt.time(plan.start)) に始まります。"
-                content.sound = .default
-                center.add(UNNotificationRequest(identifier: planPrefix + plan.id.uuidString, content: content,
-                                                 trigger: UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)))
-            }
-        }
+        center.add(UNNotificationRequest(identifier: id, content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)))
     }
 }
 
 // MARK: - ロック画面とダイナミックアイランド
 
+/// タイマー1つにつき、札を1枚出す。
 @MainActor
 enum LiveActivityService {
     typealias State = TimerActivityAttributes.ContentState
 
-    static func show(_ state: State) {
+    private static func cards(_ id: UUID) -> [Activity<TimerActivityAttributes>] {
+        Activity<TimerActivityAttributes>.activities.filter { $0.attributes.blockID == id.uuidString }
+    }
+
+    static func show(_ state: State, for id: UUID) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         // 予定の終わりを staleDate にすると、アプリが閉じていても、その時刻に「つぎの予定」の表示へ入れかわる
         let content = ActivityContent(state: state, staleDate: state.pausedRemaining == nil ? state.endsAt : nil)
-        let current = Activity<TimerActivityAttributes>.activities
+        let current = cards(id).filter { $0.activityState == .active || $0.activityState == .stale }
         if current.isEmpty {
-            _ = try? Activity.request(attributes: TimerActivityAttributes(), content: content)
+            _ = try? Activity.request(attributes: TimerActivityAttributes(blockID: id.uuidString), content: content)
         } else {
-            Task { for activity in current { await activity.update(content) } }
+            Task { for card in current { await card.update(content) } }
         }
     }
 
     /// 終わったあと少しの間だけ「つぎは…」を残して消える。
-    static func finish(_ state: State) {
+    static func finish(_ state: State, for id: UUID) {
         let content = ActivityContent(state: state, staleDate: nil)
-        let current = Activity<TimerActivityAttributes>.activities
+        let current = cards(id)
         Task {
-            for activity in current {
-                await activity.end(content, dismissalPolicy: .after(Date().addingTimeInterval(10 * 60)))
-            }
+            for card in current { await card.end(content, dismissalPolicy: .after(Date().addingTimeInterval(10 * 60))) }
         }
     }
 
-    static func removeAll() {
-        let current = Activity<TimerActivityAttributes>.activities
-        Task { for activity in current { await activity.end(nil, dismissalPolicy: .immediate) } }
+    static func remove(_ id: UUID) {
+        let current = cards(id)
+        Task { for card in current { await card.end(nil, dismissalPolicy: .immediate) } }
+    }
+
+    /// `keeping` にない札を消す。前の版が出した札や、ほかの端末で終わったタイマーの札も片づく。
+    static func removeAll(keeping: Set<UUID> = []) {
+        let kept = Set(keeping.map(\.uuidString))
+        let current = Activity<TimerActivityAttributes>.activities.filter { card in
+            (card.activityState == .active || card.activityState == .stale) && !kept.contains(card.attributes.blockID ?? "")
+        }
+        Task { for card in current { await card.end(nil, dismissalPolicy: .immediate) } }
     }
 }
 
-// MARK: - アカウント
-
-@MainActor @Observable
-final class AccountStore {
-    private var appleUserID: String?
-    private var appleName: String?
-    private var google: GoogleAccount?
-    /// Googleのボタンを出せるか
-    private(set) var canUseGoogle = false
-    @ObservationIgnored private let service = GoogleSignIn()
-    @ObservationIgnored private let isDemo: Bool
-
-    init(isDemo: Bool) {
-        self.isDemo = isDemo
-        guard !isDemo else {
-            canUseGoogle = true
-            return
-        }
-        appleUserID = Keychain.read("appleUserID")
-        appleName = Keychain.read("appleUserName")
-        google = Keychain.read("googleAccount").flatMap { try? JSONDecoder().decode(GoogleAccount.self, from: Data($0.utf8)) }
-    }
-
-    var isSignedIn: Bool { appleUserID != nil || google != nil }
-    var name: String? { google?.label ?? appleName }
-    var isGoogle: Bool { google != nil }
-    var methodLabel: String { isGoogle ? "Google" : "Apple" }
-
-    // MARK: Google
-
-    func checkGoogle() async {
-        guard !isDemo else { return }
-        canUseGoogle = await service.isAvailable()
-    }
-
-    /// `openBrowser` は、ログインの画面を開いて、戻ってきたリンクを返す。
-    func signInWithGoogle(openBrowser: (URL) async throws -> URL) async throws {
-        let verifier = GoogleSignIn.makeVerifier()
-        let back = try await openBrowser(service.startURL(verifier: verifier))
-        let account = try await service.finish(back, verifier: verifier)
-        signOut()
-        save(account)
-    }
-
-    private func save(_ account: GoogleAccount) {
-        google = account
-        if let data = try? JSONEncoder().encode(account) { Keychain.write("googleAccount", String(decoding: data, as: UTF8.self)) }
-    }
-
-    /// サーバーにあるアカウントを消す。Appleでログインした人の情報は端末の中だけなので、何もしない。
-    func deleteFromServer() async throws {
-        guard var account = google else { return }
-        let tokens = try await service.accessToken(for: account)
-        account.refreshToken = tokens.refresh
-        save(account)
-        try await service.deleteAccount(token: tokens.access)
-    }
-
-    // MARK: Apple
-
-    func signIn(_ credential: ASAuthorizationAppleIDCredential) {
-        signOut()
-        appleUserID = credential.user
-        Keychain.write("appleUserID", credential.user)
-        // 名前は、はじめてログインした時の1回しか渡されない
-        if let parts = credential.fullName {
-            let formatted = PersonNameComponentsFormatter().string(from: parts)
-            if !formatted.isEmpty {
-                appleName = formatted
-                Keychain.write("appleUserName", formatted)
-            }
-        }
-    }
-
-    func signOut() {
-        let old = google
-        appleUserID = nil
-        appleName = nil
-        google = nil
-        guard !isDemo else { return }
-        Keychain.delete("appleUserID")
-        Keychain.delete("appleUserName")
-        Keychain.delete("googleAccount")
-        // サーバーに残るログインの記録も消す。通信できなくても、この端末からはもうログアウトしている。
-        if let old {
-            Task { [service] in
-                guard let token = try? await service.accessToken(for: old).access else { return }
-                try? await service.signOut(token: token)
-            }
-        }
-    }
-
-    /// 設定アプリで「Appleでサインイン」をやめていたら、こちらもログアウトする。
-    func checkStillValid() async {
-        guard let appleUserID, !isDemo else { return }
-        let state = try? await ASAuthorizationAppleIDProvider().credentialState(forUserID: appleUserID)
-        if state == .revoked { signOut() }
-    }
-}
+// MARK: - 端末の中の、かぎのかかる場所
 
 enum Keychain {
     private static func query(_ key: String) -> [CFString: Any] {

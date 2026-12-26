@@ -35,6 +35,9 @@ struct PlanRow: View {
                         if block.hasLength, status == .running || status == .paused { progress }
                         HStack(spacing: 8) {
                             LabelTag(label: label)
+                            if block.repeatID != nil {
+                                Image(systemName: "repeat").font(.caption.weight(.semibold)).foregroundStyle(Palette.secondary).accessibilityLabel("くり返し")
+                            }
                             if let detail { Text(detail).font(.footnote.monospacedDigit()).foregroundStyle(Palette.secondary).lineLimit(2) }
                         }
                         if !block.note.isEmpty {
@@ -107,7 +110,7 @@ struct DoneMark: View {
     let title: String
     let isDone: Bool
     let action: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducesMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
@@ -133,7 +136,7 @@ struct DoneMark: View {
 struct StrikeText: View {
     let text: String
     let isStruck: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducesMotion) private var reduceMotion
 
     var body: some View {
         Text(text)

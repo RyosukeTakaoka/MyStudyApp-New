@@ -1,22 +1,35 @@
 import CryptoKit
 import Foundation
 
-/// Googleでログインした人。キーチェーンに入れておく。
-struct GoogleAccount: Codable, Equatable {
+/// サーバーにログインできている人。キーチェーンに入れておく。
+struct ServerAccount: Codable, Equatable {
+    enum Provider: String, Codable { case apple, google }
     let id: String
+    let provider: Provider
     let label: String?
     var refreshToken: String
 }
 
-/// Supabase を通したGoogleログインの窓口。合言葉（PKCE）を使うので、戻り先のリンクだけを盗まれてもログインできない。
-struct GoogleSignIn {
+/// 使っている間だけ持つ鍵。1時間ほどで切れる。
+struct AccessToken {
+    let value: String
+    let expires: Date
+}
+
+/// Supabase（サーバー）とのやりとり。ログインと、同期。
+/// Googleは合言葉（PKCE）を使うので、戻り先のリンクだけを盗まれてもログインできない。
+struct AccountAPI {
     /// Supabase の Redirect URLs に `redirect` を登録し、アプリに戻れることを確かめたら true にする。
     /// false の間は、押しても最後まで進めないボタンを出さない。
     static let isRedirectReady = false
     static let scheme = "mystudyapp-v2"
     static let redirect = "\(scheme)://login"
 
-    enum Failure: Error { case server, badLink }
+    enum Failure: Error {
+        case server, badLink
+        /// ログインの期限が切れたか、アカウントが消えている
+        case signedOut
+    }
 
     private static let base = URL(string: "https://nrsrzantnjzcspiiakdh.supabase.co")!
     /// アプリに入れてよい公開用の鍵。ほかの人の行は、サーバー側の決まり（RLS）で読めない。
@@ -32,14 +45,31 @@ struct GoogleSignIn {
         }
         let access_token: String
         let refresh_token: String
+        let expires_in: Double
         let user: User
+
+        func account(_ provider: ServerAccount.Provider, label: String? = nil) -> ServerAccount {
+            ServerAccount(id: user.id, provider: provider, label: label ?? user.user_metadata?.full_name ?? user.email, refreshToken: refresh_token)
+        }
+        /// 切れる少し前に取り直す
+        var access: AccessToken { AccessToken(value: access_token, expires: .now.addingTimeInterval(expires_in - 60)) }
     }
 
-    /// サーバーでGoogleがオンになっているか
-    func isAvailable() async -> Bool {
-        guard Self.isRedirectReady, let data = try? await send("auth/v1/settings", method: "GET"),
-              let settings = try? JSONDecoder().decode(Settings.self, from: data) else { return false }
-        return settings.external["google"] == true
+    /// サーバーでオンになっているログインの方法
+    func providers() async -> Set<ServerAccount.Provider>? {
+        guard let data = try? await send("auth/v1/settings", method: "GET"),
+              let settings = try? JSONDecoder().decode(Settings.self, from: data) else { return nil }
+        var ready: Set<ServerAccount.Provider> = []
+        if settings.external["apple"] == true { ready.insert(.apple) }
+        if settings.external["google"] == true, Self.isRedirectReady { ready.insert(.google) }
+        return ready
+    }
+
+    /// Appleが渡した証明書を、サーバーのログインと引きかえる。`nonce` は、ほかで盗まれた証明書を使わせないための一度きりの文字。
+    func signInWithApple(token: String, nonce: String, name: String?) async throws -> (ServerAccount, AccessToken) {
+        let data = try await send("auth/v1/token", query: ["grant_type": "id_token"], body: ["provider": "apple", "id_token": token, "nonce": nonce])
+        let session = try JSONDecoder().decode(Session.self, from: data)
+        return (session.account(.apple, label: name), session.access)
     }
 
     func startURL(verifier: String) -> URL {
@@ -48,23 +78,29 @@ struct GoogleSignIn {
     }
 
     /// 戻ってきたリンクの中の番号を、ログインの情報と引きかえる。
-    func finish(_ url: URL, verifier: String) async throws -> GoogleAccount {
+    func finish(_ url: URL, verifier: String) async throws -> (ServerAccount, AccessToken) {
         guard let code = Self.code(in: url) else { throw Failure.badLink }
         let data = try await send("auth/v1/token", query: ["grant_type": "pkce"], body: ["auth_code": code, "code_verifier": verifier])
         let session = try JSONDecoder().decode(Session.self, from: data)
-        return GoogleAccount(id: session.user.id, label: session.user.user_metadata?.full_name ?? session.user.email,
-                             refreshToken: session.refresh_token)
+        return (session.account(.google), session.access)
     }
 
     /// 使うたびに新しい鍵に変わるので、受け取ったらすぐ保存する。
-    func accessToken(for account: GoogleAccount) async throws -> (access: String, refresh: String) {
+    func accessToken(for account: ServerAccount) async throws -> (access: AccessToken, refresh: String) {
         let data = try await send("auth/v1/token", query: ["grant_type": "refresh_token"], body: ["refresh_token": account.refreshToken])
         let session = try JSONDecoder().decode(Session.self, from: data)
-        return (session.access_token, session.refresh_token)
+        return (session.access, session.refresh_token)
     }
 
     func signOut(token: String) async throws { try await send("auth/v1/logout", query: ["scope": "local"], body: [:], token: token) }
     func deleteAccount(token: String) async throws { try await send("rest/v1/rpc/delete_my_account", body: [:], token: token) }
+
+    /// 自分の変更を送り、`since` よりあとに変わったものを受け取る。
+    func exchange(since: Int64, records: [[String: Any]], token: String) async throws -> [String: Any] {
+        let data = try await send("rest/v1/rpc/sync_exchange", body: ["p_since": since, "p_records": records], token: token)
+        guard let reply = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw Failure.server }
+        return reply
+    }
 
     // MARK: 合言葉
 
@@ -73,6 +109,9 @@ struct GoogleSignIn {
     }
 
     static func challenge(_ verifier: String) -> String { base64URL(Data(SHA256.hash(data: Data(verifier.utf8)))) }
+
+    /// Appleに渡すのは、文字そのものではなく、こちらの形
+    static func hashed(_ nonce: String) -> String { SHA256.hash(data: Data(nonce.utf8)).map { String(format: "%02x", $0) }.joined() }
 
     static func code(in url: URL) -> String? {
         guard url.scheme == scheme else { return nil }
@@ -103,7 +142,12 @@ struct GoogleSignIn {
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard let status = (response as? HTTPURLResponse)?.statusCode, 200..<300 ~= status else { throw Failure.server }
-        return data
+        switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
+        case 200..<300: return data
+        // 期限切れの鍵や、消えたアカウントには 400 か 401・403 が返る
+        case 401, 403: throw Failure.signedOut
+        case 400 where query["grant_type"] == "refresh_token": throw Failure.signedOut
+        default: throw Failure.server
+        }
     }
 }

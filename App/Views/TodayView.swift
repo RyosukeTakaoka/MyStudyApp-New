@@ -8,11 +8,10 @@ struct TodayView: View {
 
 private struct TodayMain: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducesMotion) private var reduceMotion
     /// 開いた時の動きが終わった形かどうか
     @State private var isShown = false
     @State private var editor: EditorTarget?
-    @State private var isShowingSettings = false
     @State private var isShowingGoal = false
     @State private var isCalendarDenied = false
     @Environment(\.openURL) private var openURL
@@ -55,7 +54,6 @@ private struct TodayMain: View {
             }
         }
         .sheet(item: $editor) { BlockEditor(target: $0) }
-        .sheet(isPresented: $isShowingSettings) { SettingsView() }
         .sheet(isPresented: $isShowingGoal) { GoalSheet() }
         .alert("カレンダーを読めませんでした", isPresented: $isCalendarDenied) {
             Button("設定をひらく") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
@@ -92,7 +90,7 @@ private struct TodayMain: View {
                 }
                 Button("目標", systemImage: "flag") { isShowingGoal = true }
                 Button("使い方", systemImage: "questionmark.circle") { app.isShowingGuide = true }
-                Button("設定", systemImage: "gearshape") { isShowingSettings = true }
+                Button("設定", systemImage: "gearshape") { app.tab = .settings }
             } label: {
                 IconCircle(symbol: "ellipsis")
             }
@@ -249,10 +247,8 @@ private struct TodayMain: View {
     }
 
     private func status(of block: PlanBlock, now: Date) -> PlanRow.Status {
-        if let active = app.activeBlock {
-            guard active.id == block.id else { return .normal }
-            return app.isPaused ? .paused : .running
-        }
+        if block.isActive { return block.isPaused ? .paused : .running }
+        guard app.activeBlocks.isEmpty else { return .normal }
         return !block.isTimeless && !block.isDone && block.start <= now && now < block.end ? .current : .normal
     }
 
@@ -327,15 +323,36 @@ private struct NowNextCard: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        if let active = app.activeBlock {
+        let active = app.activeBlocks
+        if !active.isEmpty {
             VStack(alignment: .leading, spacing: 16) {
-                Button { app.timerBlock = active } label: { running(active).contentShape(.rect) }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("タイマーをひらく")
-                TimerActionButtons {
-                    if app.canWrap(), !app.hasWrappedToday { app.isShowingWrap = true }
+                if active.count > 1 {
+                    Text("\(active.count)つ同時に動いています").font(.footnote.weight(.semibold)).foregroundStyle(Palette.secondary)
+                        .accessibilityIdentifier("timerCount")
                 }
-                if let next = following(active.start) { line("つぎ", next) }
+                ForEach(active) { block in
+                    Button { app.timerBlock = block } label: { running(block, isSmall: active.count > 1).contentShape(.rect) }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("タイマーをひらく")
+                    TimerActionButtons(block: block, isSmall: active.count > 1) {
+                        if app.canWrap(), !app.hasWrappedToday { app.isShowingWrap = true }
+                    }
+                    if active.count > 1, block.id != active.last?.id { Palette.line.frame(height: 1) }
+                }
+                if let next = app.nextBlock(now: now) {
+                    Palette.line.frame(height: 1)
+                    HStack(spacing: 8) {
+                        line(next.start <= now ? "いま" : "つぎ", next)
+                        Button("はじめる") { app.timerBlock = next }
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Palette.actualText)
+                            .frame(minWidth: 56, minHeight: 44)
+                            .contentShape(.rect)
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("\(next.title)のタイマーも同時にはじめる")
+                            .accessibilityIdentifier("startAnother")
+                    }
+                }
             }
             .padding(16)
             .card()
@@ -356,33 +373,33 @@ private struct NowNextCard: View {
         }
     }
 
-    private func running(_ block: PlanBlock) -> some View {
-        TimelineView(.periodic(from: .now, by: app.isPaused ? 60 : 1)) { _ in
+    private func running(_ block: PlanBlock, isSmall: Bool) -> some View {
+        TimelineView(.periodic(from: .now, by: block.isPaused ? 60 : 1)) { _ in
             let now = AppClock.now
-            let elapsed = app.elapsed(at: now)
+            let elapsed = block.actualDuration(at: now)
             let isOver = block.over(at: now) > 0
             let before = block.sessions.filter { $0.end != nil }.reduce(0) { $0 + ($1.end ?? $1.start).timeIntervalSince($1.start) }
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(block.title).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
-                    if app.isPaused { StatusTag(text: "一時停止中") } else { LabelTag(label: app.labels.label(for: block)) }
+                    if block.isPaused { StatusTag(text: "一時停止中") } else { LabelTag(label: app.labels.label(for: block)) }
                 }
                 Text(Fmt.elapsed(elapsed))
-                    .font(.system(size: 44, weight: .bold).monospacedDigit())
-                    .foregroundStyle(isOver ? Palette.over : app.isPaused ? Palette.secondary : .primary)
+                    .font(.system(size: isSmall ? 30 : 44, weight: .bold).monospacedDigit())
+                    .foregroundStyle(isOver ? Palette.over : block.isPaused ? Palette.secondary : .primary)
                 if block.hasLength {
                     ProgressView(value: min(elapsed, block.plannedDuration), total: block.plannedDuration)
-                        .tint(isOver ? Palette.over : app.isPaused ? Palette.planDash : Palette.actual)
+                        .tint(isOver ? Palette.over : block.isPaused ? Palette.planDash : Palette.actual)
                     HStack {
                         Text("予定 \(Fmt.duration(block.plannedDuration))")
                         Spacer()
-                        Text(isOver ? "\(Fmt.duration(block.over(at: now))) のびています" : "あと \(Fmt.duration(app.remaining(at: now)))")
+                        Text(isOver ? "\(Fmt.duration(block.over(at: now))) のびています" : "あと \(Fmt.duration(block.remaining(at: now)))")
                             .foregroundStyle(isOver ? Palette.over : Palette.secondary)
                     }
                     .font(.footnote.monospacedDigit()).foregroundStyle(Palette.secondary)
                 }
-                if before >= 60, !app.isPaused || block.sessions.count > 1 {
+                if before >= 60, !block.isPaused || block.sessions.count > 1 {
                     Text("前回までの記録 \(Fmt.duration(before)) をふくむ").font(.caption).foregroundStyle(Palette.secondary)
                 }
             }

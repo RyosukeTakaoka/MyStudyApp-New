@@ -55,7 +55,7 @@ struct DayTimeline: View {
     }
 
     @Environment(AppModel.self) private var app
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducesMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     private var isDark: Bool { colorScheme == .dark }
     @State private var drag: Drag?
@@ -63,11 +63,14 @@ struct DayTimeline: View {
     /// 開いた時に、実際の時間が上からたまる動きが済んだか
     @State private var isInked = false
 
-    /// 1時間の高さ。2本の指で広げたり縮めたりできる。
-    @State private var hourHeight = DayTimeline.savedHourHeight
-    @State private var pinchStart: CGFloat?
-    private static var savedHourHeight: CGFloat = 120
+    /// 1時間の高さ。2本の指で広げたり縮めたりできる。まだ変えていなければ nil。
+    @State private var zoomedHeight: CGFloat?
+    /// 2本の指でさわっている間は、予定を押したり、ずらしたりしない
+    @State private var isZooming = false
+    private var hourHeight: CGFloat { zoomedHeight ?? app.settings.hourHeight }
     private let labelWidth: CGFloat = 60
+    /// 短い予定も、これより低くはしない
+    private static let minimumHeight: CGFloat = 20
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 20)) { _ in
@@ -87,20 +90,11 @@ struct DayTimeline: View {
                         }
                         .frame(height: CGFloat(hours.count) * hourHeight + 16)
                         .overlay(alignment: .top) { anchors(hours) }
+                        .background {
+                            TimelineZoom(hourHeight: Binding(get: { hourHeight }, set: { zoomedHeight = $0 }), range: 48...320, onChange: zoom)
+                        }
                         .padding(.top, 8)
                     }
-                    .simultaneousGesture(
-                        MagnifyGesture()
-                            .onChanged { value in
-                                let start = pinchStart ?? hourHeight
-                                pinchStart = start
-                                hourHeight = min(280, max(48, start * value.magnification))
-                            }
-                            .onEnded { _ in
-                                pinchStart = nil
-                                Self.savedHourHeight = hourHeight
-                            }
-                    )
                     .onAppear { proxy.scrollTo("top-\(firstVisibleHour(blocks, now: now, hours: hours))", anchor: .top) }
                     .safeAreaInset(edge: .bottom) { statusCard(blocks, now: now) }
                 }
@@ -108,6 +102,21 @@ struct DayTimeline: View {
         }
         .sensoryFeedback(.selection, trigger: drag?.delta) { _, new in new != nil }
         .onAppear(perform: playInk)
+    }
+
+    private func zoom(_ isOn: Bool) {
+        if isOn {
+            // 押さえていた予定があれば、動かさずに元へもどす
+            drag = nil
+            isZooming = true
+        } else {
+            app.settings.hourHeight = hourHeight
+            // 残った指を離した時に、その下の予定が開かないように、少しだけ待つ
+            Task {
+                try? await Task.sleep(for: .seconds(0.3))
+                isZooming = false
+            }
+        }
     }
 
     private var columnTitles: some View {
@@ -133,7 +142,7 @@ struct DayTimeline: View {
     /// ここより前に始まる予定は、左の列に置く。過ぎた日は全部、これからの日は無し。
     private func splitUntil(_ blocks: [PlanBlock], now: Date) -> Date {
         var last = blocks.flatMap(\.sessions).map { $0.end ?? now }.max() ?? day
-        if let active = app.activeBlock, active.day == day { last = max(last, now.addingTimeInterval(max(0, app.remaining(at: now)))) }
+        for active in app.activeBlocks where active.day == day { last = max(last, now.addingTimeInterval(max(0, active.remaining(at: now)))) }
         if Cal.isSameDay(day, now) { return max(now, last) }
         return day < now ? .distantFuture : last
     }
@@ -159,12 +168,13 @@ struct DayTimeline: View {
     }
 
     private func height(_ duration: TimeInterval) -> CGFloat {
-        max(20, CGFloat(duration / 3600) * hourHeight - 2)
+        max(Self.minimumHeight, CGFloat(duration / 3600) * hourHeight - 2)
     }
 
     private func anchors(_ hours: Range<Int>) -> some View {
         VStack(spacing: 0) {
-            ForEach(hours, id: \.self) { Color.clear.frame(height: hourHeight).id("top-\($0)") }
+            // 線より少し上で止めて、時刻の文字が切れないようにする
+            ForEach(hours, id: \.self) { Color.clear.frame(height: hourHeight - ($0 == hours.lowerBound ? 10 : 0)).id("top-\($0)") }
         }
         .allowsHitTesting(false)
     }
@@ -176,7 +186,9 @@ struct DayTimeline: View {
         let area = width - labelWidth - 16
         let half = (area - 8) / 2
         let slots = blocks.map(\.slot)
-        let lanes = ScheduleEngine.lanes(slots)
+        // 短い予定は、見た目の高さで重なりをくらべる。となりとぶつかる時は、横にならべる。
+        let shortest = TimeInterval(Self.minimumHeight / hourHeight) * 3600
+        let lanes = ScheduleEngine.lanes(slots, shortest: shortest)
         let followers = drag.map { ScheduleEngine.followers(of: $0.id, in: slots) } ?? []
 
         ZStack(alignment: .topLeading) {
@@ -197,7 +209,7 @@ struct DayTimeline: View {
                 let lane = lanes[block.id] ?? (0, 1)
                 let planWidth = block.start < splitUntil ? half : area
                 let laneWidth = (planWidth - CGFloat(lane.count - 1) * 4) / CGFloat(lane.count)
-                planBlock(block, blocks: blocks, followerIndex: followers.firstIndex(of: block.id))
+                planBlock(block, blocks: blocks, width: laneWidth, followerIndex: followers.firstIndex(of: block.id))
                     .frame(width: laneWidth, height: height(block.plannedDuration))
                     .offset(x: labelWidth + CGFloat(lane.lane) * (laneWidth + 4),
                             y: y(block.start, hours) + dragOffset(block, isFollower: followers.contains(block.id)))
@@ -233,25 +245,35 @@ struct DayTimeline: View {
         .accessibilityHidden(true)
     }
 
-    private func planBlock(_ block: PlanBlock, blocks: [PlanBlock], followerIndex: Int?) -> some View {
+    /// 低い予定でも指で押しやすいように、上下に広げる分。となりの予定にはかぶせない。
+    private func touchMargin(of block: PlanBlock, blocks: [PlanBlock], height: CGFloat) -> CGFloat {
+        guard height < 44 else { return 0 }
+        func top(_ other: PlanBlock) -> CGFloat { CGFloat(other.start.timeIntervalSince(block.start) / 3600) * hourHeight }
+        let gaps = blocks.filter { $0.id != block.id }.map { max(top($0) - height, -(top($0) + max(Self.minimumHeight, CGFloat($0.plannedDuration / 3600) * hourHeight))) }
+        return max(0, min((44 - height) / 2, (gaps.min() ?? 44) / 2))
+    }
+
+    private func planBlock(_ block: PlanBlock, blocks: [PlanBlock], width: CGFloat, followerIndex: Int?) -> some View {
         let isLifted = drag?.id == block.id
         let moves = isLifted || followerIndex != nil
         let start = block.start.addingTimeInterval(moves ? drag?.delta ?? 0 : 0)
         let blockHeight = height(block.plannedDuration)
         let tint = app.labels.label(for: block).tint.color
-        let isRunning = app.activeBlock?.id == block.id
+        let end = start.addingTimeInterval(block.plannedDuration)
         return HStack(alignment: .top, spacing: 0) {
             tint.frame(width: 4)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(block.title).font(.footnote.weight(.semibold)).strikethrough(block.isDone)
-                    .lineLimit(blockHeight < 60 ? 1 : 2)
-                if blockHeight >= 44 {
-                    Text(Fmt.range(start, start.addingTimeInterval(block.plannedDuration)))
+            if blockHeight < 44 {
+                OneLinePlan(title: block.title, isDone: block.isDone, start: start, end: end, height: blockHeight, timeColor: Palette.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(block.title).font(.footnote.weight(.semibold)).strikethrough(block.isDone)
+                        .lineLimit(blockHeight < 60 ? 1 : 2)
+                    Text(Fmt.range(start, end))
                         .font(.caption.monospacedDigit()).foregroundStyle(Palette.secondary).lineLimit(1).minimumScaleFactor(0.8)
                 }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, blockHeight < 32 ? 1 : 6)
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -259,17 +281,17 @@ struct DayTimeline: View {
         .background(tint.opacity(isDark ? 0.3 : 0.18))
         .background(Palette.background)
         .overlay {
-            if isLifted || isRunning { RoundedRectangle(cornerRadius: 10).strokeBorder(isLifted ? Palette.actualBright : tint, lineWidth: 2) }
+            if isLifted || block.isActive { RoundedRectangle(cornerRadius: 10).strokeBorder(isLifted ? Palette.actualBright : tint, lineWidth: 2) }
         }
         .clipShape(.rect(cornerRadius: 10))
         .shadow(color: Palette.actual.opacity(isLifted ? 0.45 : 0), radius: 16, y: 12)
         .scaleEffect(isLifted && !reduceMotion ? 1.03 : 1)
         // 短い予定でも44ptで押せるように、さわれる範囲だけ広げる
-        .contentShape(Rectangle().inset(by: min(0, (blockHeight - 44) / 2)))
-        .onTapGesture { onEdit(block) }
+        .contentShape(Rectangle().inset(by: -touchMargin(of: block, blocks: blocks, height: blockHeight)))
+        .onTapGesture { if !isZooming { onEdit(block) } }
         .gesture(
             HoldDragGesture(
-                isEnabled: block.isPending,
+                isEnabled: block.isPending && !isZooming,
                 onBegan: { withAnimation(.snappy(duration: 0.2)) { drag = Drag(id: block.id) } },
                 onMoved: { moved($0, block: block, blocks: blocks) },
                 onEnded: { drop(block, blocks: blocks) }
@@ -352,17 +374,19 @@ struct DayTimeline: View {
             let pieceHeight = max(4, CGFloat(length / 3600) * hourHeight - (piece.joinsBelow ? 0 : 2))
             VStack(alignment: .leading, spacing: 0) {
                 if piece.isOver {
-                    if pieceHeight >= 18 { Text(Fmt.over(length)).font(.caption.weight(.semibold).monospacedDigit()) }
-                } else if pieceHeight >= 18 {
-                    Text(piece.title).font(.footnote.weight(.semibold)).lineLimit(pieceHeight < 60 ? 1 : 2)
-                    if pieceHeight >= 44 {
+                    if pieceHeight >= 18 { Text(Fmt.over(length)).font(.caption.weight(.semibold).monospacedDigit()).padding(.horizontal, 8).padding(.vertical, 1) }
+                } else if pieceHeight >= 44 {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(piece.title).font(.footnote.weight(.semibold)).lineLimit(pieceHeight < 60 ? 1 : 2)
                         Text(piece.isRunning ? "\(Fmt.time(piece.start))〜いま" : Fmt.range(piece.start, piece.end))
                             .font(.caption.monospacedDigit()).opacity(0.9).lineLimit(1).minimumScaleFactor(0.8)
                     }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                } else if pieceHeight >= 16 {
+                    OneLinePlan(title: piece.title, isDone: false, start: piece.start, end: piece.end, height: pieceHeight, timeColor: .white.opacity(0.9))
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, piece.isOver || pieceHeight < 32 ? 1 : 6)
             .foregroundStyle(piece.isOver ? Palette.onOver : .white)
             .frame(width: laneWidth, height: pieceHeight, alignment: .topLeading)
             .background(piece.isOver ? Palette.over : piece.tint.solid)
@@ -371,28 +395,37 @@ struct DayTimeline: View {
             .scaleEffect(y: isInked ? 1 : 0, anchor: .top)
             .animation(ink(duration: 0.7, delay: 0.35 * Double(min(index, 5))), value: isInked)
             .contentShape(.rect)
-            .onTapGesture { onEdit(piece.block) }
+            .onTapGesture { if !isZooming { onEdit(piece.block) } }
             .offset(x: x + CGFloat(piece.lane) * (laneWidth + 4), y: y(piece.start, hours))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(piece.isOver ? "\(piece.title)、\(Fmt.duration(length))のびた" : "実際、\(piece.title)、\(Fmt.range(piece.start, piece.end))")
         }
-        runningRest(hours: hours, x: x, width: width, now: now)
+        runningRest(blocks, hours: hours, x: x, width: width, now: now)
     }
 
     /// 計っている予定の、のこりの時間（うすい色）
     @ViewBuilder
-    private func runningRest(hours: Range<Int>, x: CGFloat, width: CGFloat, now: Date) -> some View {
-        if let active = app.activeBlock, active.day == day, !app.isPaused, app.remaining(at: now) >= 60 {
-            let rest = app.remaining(at: now)
+    private func runningRest(_ blocks: [PlanBlock], hours: Range<Int>, x: CGFloat, width: CGFloat, now: Date) -> some View {
+        let lanes = sessionLanes(blocks, now: now)
+        ForEach(blocks.filter { $0.isActive && !$0.isPaused && $0.remaining(at: now) >= 60 }) { active in
+            let rest = active.remaining(at: now)
+            let lane = active.sessions.first { $0.end == nil }.flatMap { lanes[$0.id] } ?? (0, 1)
+            let laneWidth = (width - CGFloat(lane.count - 1) * 4) / CGFloat(lane.count)
             let tint = app.labels.label(for: active).tint.color
-            Text("\(Fmt.time(now.addingTimeInterval(rest))) まで")
+            let end = Fmt.time(now.addingTimeInterval(rest))
+            ViewThatFits(in: .horizontal) {
+                Text("\(end) まで")
+                Text(end)
+            }
                 .font(.caption.weight(.semibold).monospacedDigit())
                 .foregroundStyle(tint)
-                .padding(.horizontal, 8)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, lane.count > 1 ? 4 : 8)
                 .padding(.vertical, 2)
-                .frame(width: width, height: max(18, CGFloat(rest / 3600) * hourHeight - 2), alignment: .bottomLeading)
+                .frame(width: laneWidth, height: max(18, CGFloat(rest / 3600) * hourHeight - 2), alignment: .bottomLeading)
                 .background(tint.opacity(isDark ? 0.3 : 0.18), in: .rect(cornerRadius: 10))
-                .offset(x: x, y: y(now, hours))
+                .offset(x: x + CGFloat(lane.lane) * (laneWidth + 4), y: y(now, hours))
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
@@ -413,9 +446,14 @@ struct DayTimeline: View {
         var title: String { block.title }
     }
 
+    /// 同時に動かしたタイマーは、横にならべる
+    private func sessionLanes(_ blocks: [PlanBlock], now: Date) -> [UUID: (lane: Int, count: Int)] {
+        ScheduleEngine.lanes(blocks.flatMap(\.sessions).map { Slot(id: $0.id, start: $0.start, end: max($0.end ?? now, $0.start), isPending: false) })
+    }
+
     /// 予定の長さまではラベルの色、それをこえた分はオレンジに分ける
     private func actualPieces(_ blocks: [PlanBlock], now: Date) -> [ActualPiece] {
-        let lanes = ScheduleEngine.lanes(blocks.flatMap(\.sessions).map { Slot(id: $0.id, start: $0.start, end: max($0.end ?? now, $0.start), isPending: false) })
+        let lanes = sessionLanes(blocks, now: now)
         return blocks.flatMap { block -> [ActualPiece] in
             let tint = app.labels.label(for: block).tint
             var budget = block.hasLength ? block.plannedDuration : .infinity
@@ -512,24 +550,8 @@ struct DayTimeline: View {
 
     @ViewBuilder
     private func timerRow(now: Date) -> some View {
-        if let active = app.activeBlock {
-            Button { app.timerBlock = active } label: {
-                TimelineView(.periodic(from: .now, by: app.isPaused ? 60 : 1)) { _ in
-                    HStack(spacing: 8) {
-                        Circle().fill(app.isPaused ? Palette.planDash : Palette.actualBright).frame(width: 8, height: 8)
-                        Text(app.isPaused ? "一時停止中" : "タイマー中").font(.footnote.weight(.semibold)).foregroundStyle(Palette.secondary)
-                        Text(active.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                        Spacer(minLength: 0)
-                        Text(Fmt.elapsed(app.elapsed(at: AppClock.now))).font(.subheadline.weight(.semibold).monospacedDigit())
-                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.secondary)
-                    }
-                }
-                .frame(minHeight: 32)
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("タイマーをひらく")
-            .accessibilityIdentifier("calendarTimer")
+        if !app.activeBlocks.isEmpty {
+            ActiveTimerRows(limit: 3)
         } else if let next = app.nextBlock(now: now) {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -560,6 +582,40 @@ struct DayTimeline: View {
         let starts = ScheduleEngine.shift(drag.id, by: drag.delta, in: slots)
         let sleeping = Set(blocks.filter { app.store.isNightSleep($0) }.map(\.id))
         return slots.filter { !sleeping.contains($0.id) }.map { (starts[$0.id] ?? $0.start).addingTimeInterval($0.duration) }.max()
+    }
+}
+
+/// 短い予定の、題名と時刻を1行に入れた形。せまい時は、始まる時刻だけにする。
+private struct OneLinePlan: View {
+    let title: String
+    let isDone: Bool
+    let start: Date
+    let end: Date
+    let height: CGFloat
+    let timeColor: Color
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            line(Fmt.range(start, end)).fixedSize()
+            line(Fmt.time(start)).fixedSize()
+            line(Fmt.time(start)).frame(minWidth: 72, idealWidth: 72, maxWidth: .infinity, alignment: .leading)
+            name
+        }
+        .padding(.horizontal, 6)
+        .frame(height: height)
+        // 文字を大きくしている人でも、となりの予定にはみ出さないようにする
+        .dynamicTypeSize(...DynamicTypeSize.large)
+    }
+
+    private var name: some View {
+        Text(title).font(height < 28 ? .caption.weight(.semibold) : .footnote.weight(.semibold)).strikethrough(isDone).lineLimit(1)
+    }
+
+    private func line(_ time: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            name
+            Text(time).font(.caption2.monospacedDigit()).foregroundStyle(timeColor).lineLimit(1).fixedSize()
+        }
     }
 }
 

@@ -1,5 +1,10 @@
 import SwiftUI
 
+extension EnvironmentValues {
+    /// 画面の動きを少なくする。iPhoneの設定か、アプリの設定のどちらかがオンの時。
+    @Entry var reducesMotion = false
+}
+
 // MARK: - 回る数字
 
 /// 1けたぶん。position が 3.4 なら、3 が4割上へ流れて次の 4 が見え始めている状態。
@@ -35,7 +40,7 @@ private struct DigitColumn: View {
     let isRolled: Bool
     let delay: Double
     @State private var position: Double
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducesMotion) private var reduceMotion
 
     private static let lead = 7.0
 
@@ -132,19 +137,21 @@ struct LateChip: View {
     }
 }
 
-/// 高さ50ptの丸いボタン
+/// 丸いボタン
 struct PillButtonStyle: ButtonStyle {
     /// 灰色の、2番目のボタン
     var isQuiet = false
+    /// 横に3つならべる時の、小さい形
+    var isSmall = false
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.headline)
+            .font(isSmall ? .footnote.weight(.semibold) : .headline)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
             .foregroundStyle(isQuiet ? Color.primary : .white)
-            .frame(maxWidth: .infinity, minHeight: 50)
+            .frame(maxWidth: .infinity, minHeight: isSmall ? 44 : 50)
             .background(isQuiet ? Palette.fill : Palette.actual, in: .capsule)
             .contentShape(.capsule)
             .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
@@ -242,14 +249,20 @@ struct SidePanel: View {
                 } else if isBesideToday {
                     WeekSentenceCard(now: now)
                 }
-                if !isBesideToday, let block = app.activeBlock ?? app.nextBlock(now: now) {
+                if !isBesideToday, !app.activeBlocks.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("いま計っている予定").font(.footnote).foregroundStyle(Palette.secondary)
+                        ActiveTimerRows()
+                    }
+                    .padding(16)
+                    .card()
+                } else if !isBesideToday, let block = app.nextBlock(now: now) {
                     VStack(alignment: .leading, spacing: 12) {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(app.activeBlock == nil ? "つぎの予定" : "いまの予定")
-                                .font(.footnote).foregroundStyle(Palette.secondary)
+                            Text("つぎの予定").font(.footnote).foregroundStyle(Palette.secondary)
                             Text(block.title).font(.headline)
                         }
-                        Button(app.activeBlock == nil ? "タイマーをはじめる" : "タイマーをひらく") { app.timerBlock = block }
+                        Button("タイマーをはじめる") { app.timerBlock = block }
                             .buttonStyle(PillButtonStyle())
                     }
                     .padding(16)

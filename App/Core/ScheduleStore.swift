@@ -10,7 +10,7 @@ struct IncomingPlan {
     var end: Date
 }
 
-/// 予定と実際の記録の出し入れ。書きこみは必ずここを通す（あとで同期を足す場所もここ）。
+/// 予定と実際の記録の出し入れ。書きこみは必ずここを通す。ほかの端末との同期は SyncRecords.swift。
 @MainActor @Observable
 final class ScheduleStore {
     @ObservationIgnored let context: ModelContext
@@ -21,9 +21,10 @@ final class ScheduleStore {
     /// `url` はテスト用。ふだんは決まった場所に保存する。
     init(inMemory: Bool, labels: LabelBook? = nil, url: URL? = nil) {
         self.labels = labels ?? LabelBook()
-        let schema = Schema([PlanBlock.self, ActualSession.self, WeekGoal.self, DayNote.self])
+        let schema = Schema([PlanBlock.self, ActualSession.self, WeekGoal.self, DayNote.self, RepeatRule.self])
         let configuration = url.map { ModelConfiguration(schema: schema, url: $0) }
-            ?? ModelConfiguration(schema: schema, isStoredInMemoryOnly: inMemory)
+            // ウィジェット用の置き場（App Group）を足しても、予定の保存場所は前の版から動かさない
+            ?? ModelConfiguration(schema: schema, isStoredInMemoryOnly: inMemory, groupContainer: .none)
         do {
             // はじめて開いた時はフォルダがまだないので、先に作っておく
             if !inMemory {
@@ -49,6 +50,13 @@ final class ScheduleStore {
             sortBy: [SortDescriptor(\.start), SortDescriptor(\.end)]
         )
         return (try? context.fetch(descriptor)) ?? []
+    }
+
+    /// タイマーが動いている（一時停止中もふくむ）予定。新しく始めたものから。
+    var activeBlocks: [PlanBlock] {
+        _ = revision
+        let found = (try? context.fetch(FetchDescriptor<PlanBlock>(predicate: #Predicate { $0.activeSince != nil && $0.deletedAt == nil }))) ?? []
+        return found.sorted { ($0.activeSince ?? .distantPast) > ($1.activeSince ?? .distantPast) }
     }
 
     func block(id: UUID) -> PlanBlock? {
@@ -104,9 +112,15 @@ final class ScheduleStore {
     }
 
     func delete(_ block: PlanBlock) {
-        block.deletedAt = .now
-        block.updatedAt = .now
+        remove(block)
         save()
+    }
+
+    /// 消したしるしを付ける。ほかの端末でも消えるように、データそのものは残す。
+    private func remove(_ block: PlanBlock) {
+        block.deletedAt = .now
+        block.activeSince = nil
+        changed(block)
     }
 
     /// 同じ時刻のまま、次の日へ移す
@@ -130,29 +144,40 @@ final class ScheduleStore {
         save()
     }
 
+    /// タイマーを始める。一時停止からの再開もこれ。
     func startSession(on block: PlanBlock, at date: Date) {
         let session = ActualSession(start: date)
         context.insert(session)
         session.block = block
-        block.updatedAt = .now
+        if block.activeSince == nil { block.activeSince = date }
+        changed(block)
         save()
     }
 
+    /// 一時停止
     func closeSession(on block: PlanBlock, at date: Date) {
         for session in block.sessions where session.end == nil { session.end = max(date, session.start) }
-        block.updatedAt = .now
+        changed(block)
+        save()
+    }
+
+    /// タイマーを終わりにする
+    func stopTimer(_ block: PlanBlock, at date: Date, marksDone: Bool) {
+        closeSession(on: block, at: date)
+        block.activeSince = nil
+        if marksDone { block.isDone = true }
         save()
     }
 
     func markDone(_ block: PlanBlock) {
         block.isDone = true
-        block.updatedAt = .now
+        changed(block)
         save()
     }
 
     func markNotDone(_ block: PlanBlock) {
         block.isDone = false
-        block.updatedAt = .now
+        changed(block)
         save()
     }
 
@@ -169,7 +194,7 @@ final class ScheduleStore {
         for session in block.sessions { context.delete(session) }
         block.sessions = []
         block.isDone = false
-        block.updatedAt = .now
+        changed(block)
         save()
     }
 
@@ -179,28 +204,118 @@ final class ScheduleStore {
         let session = ActualSession(start: start, end: end)
         context.insert(session)
         session.block = block
-        block.updatedAt = .now
+        changed(block)
         save()
     }
 
     func edit(_ session: ActualSession, start: Date, end: Date) {
         session.start = start
         session.end = max(start, end)
-        session.block?.updatedAt = .now
+        session.block.map(changed)
         save()
     }
 
     func delete(_ session: ActualSession) {
-        session.block?.updatedAt = .now
+        session.block.map(changed)
         context.delete(session)
         save()
     }
 
-    // MARK: 今週の箱
+    // MARK: くり返し
+
+    /// 先の予定を作っておく長さ
+    static let repeatDays = 56
+
+    func rule(for block: PlanBlock) -> RepeatRule? {
+        guard let id = block.repeatID else { return nil }
+        return try? context.fetch(FetchDescriptor<RepeatRule>(predicate: #Predicate { $0.id == id })).first
+    }
+
+    /// 決まりを1つ足して、最初の8週間分を作る。
+    @discardableResult
+    func addRepeat(title: String, start: Date, end: Date, isTimeless: Bool, note: String, weekdays: Set<Int>, from day: Date) -> RepeatRule {
+        let rule = RepeatRule(title: title, weekdays: weekdays, startMinutes: isTimeless ? 0 : Cal.minutes(of: start),
+                              lengthMinutes: Int(end.timeIntervalSince(start) / 60), isTimeless: isTimeless, note: note, firstDay: Cal.startOfDay(day))
+        context.insert(rule)
+        make(rule, from: rule.firstDay, now: AppClock.now)
+        save()
+        return rule
+    }
+
+    /// `day` からあとの、まだ始めていない分を消して、もう作らないようにする。
+    func endRepeat(_ rule: RepeatRule, from day: Date) {
+        rule.endDay = Cal.startOfDay(day)
+        rule.updatedAt = Self.later(than: rule.updatedAt)
+        rule.needsSync = true
+        for block in made(from: rule) where block.deletedAt == nil && block.day >= day && block.isPending { remove(block) }
+        save()
+    }
+
+    /// 終わった決まりから作られたままの予定を片づける。ほかの端末でくり返しをやめた時に、この端末が先に作っていた分。
+    func removeLeftovers(of rule: RepeatRule) {
+        guard let end = rule.endDay else { return }
+        for block in made(from: rule) where block.day >= end && isUntouched(block) {
+            // いま消したことにすると、ほかの端末で計った同じ予定まで消してしまう。作ったままのものより、少しだけ新しくする。
+            let made = block.updatedAt
+            remove(block)
+            block.updatedAt = made.addingTimeInterval(0.001)
+            block.deletedAt = block.updatedAt
+        }
+    }
+
+    /// この予定からあとを、まとめて新しい中身に変える。`weekdays` が空なら、くり返しをやめる。
+    func changeRepeat(from block: PlanBlock, title: String, start: Date, end: Date, isTimeless: Bool, note: String, goalID: UUID?, weekdays: Set<Int>) {
+        if let rule = rule(for: block) { endRepeat(rule, from: Cal.adding(days: 1, to: block.day)) }
+        edit(block, title: title, start: start, end: end, isTimeless: isTimeless, note: note, goalID: goalID)
+        block.repeatID = weekdays.isEmpty ? nil : addRepeat(title: title, start: start, end: end, isTimeless: isTimeless, note: note,
+                                                            weekdays: weekdays, from: Cal.adding(days: 1, to: block.day)).id
+        save()
+    }
+
+    /// 日が進んだ分だけ、先の予定を足す。
+    func extendRepeats(now: Date) {
+        let rules = (try? context.fetch(FetchDescriptor<RepeatRule>())) ?? []
+        let count = rules.reduce(0) { $0 + make($1, from: max($1.firstDay, Cal.startOfDay(now)), now: now) }
+        if count > 0 { save() }
+    }
+
+    private func made(from rule: RepeatRule) -> [PlanBlock] {
+        let id = rule.id
+        return (try? context.fetch(FetchDescriptor<PlanBlock>(predicate: #Predicate { $0.repeatID == id }))) ?? []
+    }
+
+    @discardableResult
+    private func make(_ rule: RepeatRule, from first: Date, now: Date) -> Int {
+        let last = min(Cal.adding(days: Self.repeatDays, to: Cal.startOfDay(now)), rule.endDay ?? .distantFuture)
+        let weekdays = rule.weekdays
+        // 消した分も番号は残っているので、また出てくることはない
+        let known = Set(made(from: rule).map(\.id))
+        var count = 0
+        var day = first
+        while day < last {
+            defer { day = Cal.adding(days: 1, to: day) }
+            let id = UUID(stable: "\(rule.id.uuidString)|\(Cal.key(day))")
+            // 別の決まりに付けかえた予定も、同じ番号のまま残っている。上から書きつぶさない。
+            guard weekdays.contains(Cal.mondayIndex(day)), !known.contains(id), block(id: id) == nil else { continue }
+            let start = Cal.time(rule.startMinutes, on: day)
+            let block = PlanBlock(title: rule.title, start: start, end: start.addingTimeInterval(TimeInterval(rule.lengthMinutes) * 60), day: day)
+            block.id = id
+            block.isTimeless = rule.isTimeless
+            block.note = rule.note
+            block.repeatID = rule.id
+            // 決まりを作った時刻にしておくと、ほかの端末で直した分が、作りっぱなしの分に負けない
+            block.updatedAt = rule.updatedAt
+            context.insert(block)
+            count += 1
+        }
+        return count
+    }
+
+    // MARK: 今週のタスク
 
     func goals(in week: Date) -> [WeekGoal] {
         _ = revision
-        return (try? context.fetch(FetchDescriptor<WeekGoal>(predicate: #Predicate { $0.week == week }, sortBy: [SortDescriptor(\.createdAt)]))) ?? []
+        return (try? context.fetch(FetchDescriptor<WeekGoal>(predicate: #Predicate { $0.week == week && $0.deletedAt == nil }, sortBy: [SortDescriptor(\.createdAt)]))) ?? []
     }
 
     /// 目標につないだ予定（その週の分だけ）
@@ -221,18 +336,24 @@ final class ScheduleStore {
         goal.title = title
         goal.count = count
         goal.checked = min(goal.checked, count)
+        changed(goal)
         save()
     }
 
-    /// 箱を押した時。うまっている箱を押すと1つ減る（予定とつないだ分は、予定の方でもどす）。
+    /// しるしを押した時。付いているものを押すと1つ減る（予定とつないだ分は、予定の方でもどす）。
     func tapBox(_ index: Int, of goal: WeekGoal) {
         goal.checked = max(0, goal.checked + (index < filled(goal) ? -1 : 1))
+        changed(goal)
         save()
     }
 
     func delete(_ goal: WeekGoal) {
-        for block in plans(for: goal) { block.goalID = nil }
-        context.delete(goal)
+        for block in plans(for: goal) {
+            block.goalID = nil
+            changed(block)
+        }
+        goal.deletedAt = .now
+        changed(goal)
         save()
     }
 
@@ -241,11 +362,17 @@ final class ScheduleStore {
     func note(on day: Date) -> String { dayNote(day)?.text ?? "" }
 
     func setNote(_ text: String, on day: Date) {
-        if let note = dayNote(day) { note.text = text } else if !text.isEmpty { context.insert(DayNote(day: day, text: text)) }
+        if let note = dayNote(day) {
+            note.text = text
+            note.updatedAt = Self.later(than: note.updatedAt)
+            note.needsSync = true
+        } else if !text.isEmpty {
+            context.insert(DayNote(day: day, text: text))
+        }
         save()
     }
 
-    private func dayNote(_ day: Date) -> DayNote? {
+    func dayNote(_ day: Date) -> DayNote? {
         _ = revision
         return try? context.fetch(FetchDescriptor<DayNote>(predicate: #Predicate { $0.day == day })).first
     }
@@ -258,18 +385,39 @@ final class ScheduleStore {
         var byID = Dictionary(existing.compactMap { block in block.externalID.map { ($0, block) } },
                               uniquingKeysWith: { first, _ in first })
         for plan in incoming {
-            if let block = byID.removeValue(forKey: plan.externalID) {
+            let id = UUID(stable: "\(raw)|\(plan.externalID)")
+            if let block = byID.removeValue(forKey: plan.externalID) ?? block(id: id) {
+                // カレンダーから一度消えて、またもどってきた
+                if block.isGoneFromCalendar { block.deletedAt = nil }
                 guard isUntouched(block) else { continue }
                 block.title = plan.title
                 block.start = plan.start
                 block.end = plan.end
                 block.day = Cal.startOfDay(plan.start)
+            } else if let old = existing.first(where: { $0.title == plan.title && $0.start == plan.start && !isUntouched($0) }) {
+                // 前の版で読みこんで、もう使った予定。番号の付け方が変わったので、付けかえるだけにする。
+                old.externalID = plan.externalID
             } else {
-                context.insert(PlanBlock(title: plan.title, start: plan.start, end: plan.end,
-                                         day: Cal.startOfDay(plan.start), source: source, externalID: plan.externalID))
+                // 同じカレンダーの予定は、iPhoneでもiPadでも同じ番号になる
+                let block = PlanBlock(title: plan.title, start: plan.start, end: plan.end,
+                                      day: Cal.startOfDay(plan.start), source: source, externalID: plan.externalID)
+                block.id = id
+                // 読みこんだだけの予定は送らない。ほかの端末でもう始めた・消したという知らせには、いつでも負ける。
+                block.markAsImported()
+                context.insert(block)
             }
         }
-        for block in byID.values where isUntouched(block) { context.delete(block) }
+        // 出ている画面が読んでいるかもしれないので、ここでは外すだけにして、次に起動した時に消す
+        for block in byID.values where isUntouched(block) { block.deletedAt = .now }
+        save()
+    }
+
+    /// カレンダーから無くなった予定を片づける。画面が出る前に呼ぶ。
+    func purgeGoneImports() {
+        let raw = PlanSource.calendar.rawValue
+        let gone = ((try? context.fetch(FetchDescriptor<PlanBlock>(predicate: #Predicate { $0.sourceRaw == raw && $0.deletedAt != nil }))) ?? []).filter(\.isGoneFromCalendar)
+        guard !gone.isEmpty else { return }
+        gone.forEach(context.delete)
         save()
     }
 
@@ -285,14 +433,16 @@ final class ScheduleStore {
             let prefix = delivery.id + "#"
             if delivery.replacesDays {
                 let days = Set(delivery.plans.map { Cal.startOfDay($0.start) })
-                for block in existing where days.contains(block.day) && block.end > now && isUntouched(block)
+                for block in existing where days.contains(block.day) && !block.isDue(at: now) && isUntouched(block)
                     && block.externalID?.hasPrefix(prefix) != true {
-                    context.delete(block)
+                    remove(block)
                 }
             }
             for (index, plan) in delivery.plans.enumerated() where !known.contains(prefix + "\(index)") {
-                context.insert(PlanBlock(title: plan.title, start: plan.start, end: plan.end,
-                                         day: Cal.startOfDay(plan.start), source: .ai, externalID: prefix + "\(index)"))
+                let block = PlanBlock(title: plan.title, start: plan.start, end: plan.end,
+                                      day: Cal.startOfDay(plan.start), source: .ai, externalID: prefix + "\(index)")
+                block.isTimeless = plan.timeless ?? false
+                context.insert(block)
                 added += 1
             }
         }
@@ -300,11 +450,19 @@ final class ScheduleStore {
         return added
     }
 
+    /// 前の版で読みこんだだけのカレンダーの予定にも、同じしるしを付ける。
+    func markOldImports() {
+        let raw = PlanSource.calendar.rawValue
+        for block in (try? context.fetch(FetchDescriptor<PlanBlock>(predicate: #Predicate { $0.sourceRaw == raw }))) ?? [] where isUntouched(block) { block.markAsImported() }
+        save()
+    }
+
     func deleteEverything() {
         for block in (try? context.fetch(FetchDescriptor<PlanBlock>())) ?? [] { context.delete(block) }
         for session in (try? context.fetch(FetchDescriptor<ActualSession>())) ?? [] { context.delete(session) }
         for goal in (try? context.fetch(FetchDescriptor<WeekGoal>())) ?? [] { context.delete(goal) }
         for note in (try? context.fetch(FetchDescriptor<DayNote>())) ?? [] { context.delete(note) }
+        for rule in (try? context.fetch(FetchDescriptor<RepeatRule>())) ?? [] { context.delete(rule) }
         save()
     }
 
@@ -315,10 +473,23 @@ final class ScheduleStore {
 
     private func touch(_ block: PlanBlock) {
         block.isEdited = true
-        block.updatedAt = .now
+        changed(block)
     }
 
-    private func isUntouched(_ block: PlanBlock) -> Bool {
+    private func changed(_ block: PlanBlock) {
+        block.updatedAt = Self.later(than: block.updatedAt)
+        block.needsSync = true
+    }
+
+    private func changed(_ goal: WeekGoal) {
+        goal.updatedAt = Self.later(than: goal.updatedAt)
+        goal.needsSync = true
+    }
+
+    /// ほかの端末の時計が進んでいても、あとから直した方が必ず新しくなるようにする
+    private static func later(than old: Date) -> Date { max(.now, old.addingTimeInterval(0.001)) }
+
+    func isUntouched(_ block: PlanBlock) -> Bool {
         !block.isEdited && block.isPending && block.deletedAt == nil
     }
 }

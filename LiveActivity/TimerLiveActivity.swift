@@ -1,18 +1,14 @@
 import ActivityKit
+import AppIntents
 import SwiftUI
 import WidgetKit
 
-@main
-struct PlanShiftLiveBundle: WidgetBundle {
-    var body: some Widget { TimerLiveActivity() }
-}
-
 /// 8 ロック画面：秒が進み、予定の時刻が来ると「つぎは…」に入れかわる。
-/// ホーム画面のウィジェットを足す時は、上の WidgetBundle に並べる。
+/// ホーム画面のウィジェットは Widgets.swift にある。
 struct TimerLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: TimerActivityAttributes.self) { context in
-            LockScreenView(state: context.state, isPastEnd: context.isStale)
+            LockScreenView(state: context.state, isPastEnd: context.isStale, plan: context.attributes.blockID)
                 .activityBackgroundTint(Color(uiColor: UIColor(hex: 0x1C1C1E)).opacity(0.92))
                 .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
@@ -27,9 +23,20 @@ struct TimerLiveActivity: Widget {
                 DynamicIslandExpandedRegion(.trailing) {
                     view.clock(font: .title2.bold()).frame(maxWidth: 88, alignment: .trailing)
                 }
-                DynamicIslandExpandedRegion(.bottom) { view.progress }
+                DynamicIslandExpandedRegion(.bottom) {
+                    VStack(spacing: 8) {
+                        view.progress
+                        view.buttons(for: context.attributes.blockID)
+                    }
+                }
             } compactLeading: {
-                view.ring
+                // 何を計っているかがわかるように、ラベルの色の輪と、短い名前を出す
+                HStack(spacing: 4) {
+                    view.ring
+                    if let name = view.shortName {
+                        Text(name).font(.caption2.weight(.semibold)).lineLimit(1).frame(maxWidth: 64, alignment: .leading)
+                    }
+                }
             } compactTrailing: {
                 view.clock(font: .subheadline.weight(.semibold)).frame(maxWidth: 52)
             } minimal: {
@@ -43,10 +50,11 @@ struct TimerLiveActivity: Widget {
 private struct LockScreenView: View {
     let state: TimerActivityAttributes.ContentState
     let isPastEnd: Bool
+    let plan: String?
 
     var body: some View {
         let view = StateView(state: state, isPastEnd: isPastEnd)
-        VStack(spacing: 12) {
+        VStack(spacing: 8) {
             HStack(spacing: 12) {
                 LogoMark(isSmall: true).frame(width: 28, height: 28)
                 view.titles
@@ -57,8 +65,12 @@ private struct LockScreenView: View {
             .id(isPastEnd || state.isFinished)
             .transition(.push(from: .bottom))
             view.progress
+            view.buttons(for: plan)
         }
-        .padding(16)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        // ロック画面の札は高さ160ptまで。それより大きいと、下のボタンが切れる。
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .foregroundStyle(.white)
         // ロック画面の札は、いつも黒い地に出す
         .environment(\.colorScheme, .dark)
@@ -71,6 +83,32 @@ private struct StateView {
     let isPastEnd: Bool
 
     private var isPaused: Bool { state.pausedRemaining != nil }
+    private var tint: Color { state.tint?.color ?? Palette.actualBright }
+
+    /// アイランドのせまい所に出す名前。長い分は「…」になる。
+    var shortName: String? { showsNext && state.isFinished ? nil : state.title }
+
+    /// 一時停止と完了。前の版が出した札には、どの予定かが書いてないので出さない。
+    @ViewBuilder
+    func buttons(for plan: String?) -> some View {
+        if let plan, !state.isFinished {
+            HStack(spacing: 8) {
+                Button(intent: TimerCommandIntent(.pause, plan)) {
+                    Label(isPaused ? "再開" : "一時停止", systemImage: isPaused ? "play.fill" : "pause.fill").frame(maxWidth: .infinity)
+                }
+                .tint(Palette.actualBright)
+                Button(intent: TimerCommandIntent(.complete, plan)) {
+                    Label("完了", systemImage: "checkmark").frame(maxWidth: .infinity)
+                }
+                .tint(.white)
+            }
+            .font(.footnote.weight(.semibold))
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .controlSize(.small)
+        }
+    }
+
     private var isOpenEnded: Bool { state.isOpenEnded == true }
     private var showsNext: Bool { state.isFinished || isPastEnd }
     private var isOver: Bool { !state.isFinished && (isPastEnd || (state.pausedRemaining ?? 0) < 0) }
@@ -151,9 +189,11 @@ private struct StateView {
             }
         }
         .progressViewStyle(.circular)
-        .tint(isOver ? Palette.over : Palette.actualBright)
-        .foregroundStyle(isOver ? Palette.over : Palette.actualBright)
-        .frame(width: 20, height: 20)
+        .tint(isOver ? Palette.over : tint)
+        .foregroundStyle(isOver ? Palette.over : tint)
+        // 始めた直後で輪がまだ空でも、ラベルの色がわかるように
+        .overlay { Circle().fill(isOver ? Palette.over : tint).frame(width: 6, height: 6) }
+        .frame(width: 16, height: 16)
     }
 
     private func elapsedFraction(remaining: TimeInterval) -> Double {

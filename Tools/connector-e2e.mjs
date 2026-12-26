@@ -16,7 +16,7 @@ for(const [n,C,T,o] of [['old',OldClient,OldT],['new',NewClient,NewT,{versionNeg
   const c=await mk(C,T,a.url,o);
   if(n==='new')console.log('protocol',c.getNegotiatedProtocolVersion?.());
   const tools=(await c.listTools()).tools.map(x=>x.name).join();
-  ok(n+' tools',tools==='get_today,add_plans,cancel_plans',tools);
+  ok(n+' tools',tools==='get_today,read_days,add_plans,cancel_plans',tools);
   const info=JSON.parse(t(await c.callTool({name:'get_today',arguments:{}})));
   if(n==='old')console.log(info); ok(n+' today',info.time_zone==='Asia/Tokyo'&&info.wants_to_finish_by==='23:00');
   const bad=await c.callTool({name:'add_plans',arguments:{plans:[{title:'x',start:day+'T10:00',end:day+'T09:00'}]}});
@@ -38,9 +38,22 @@ ok('ack clears',(await app({action:'pull',...prof},a.deviceKey)).body.batches.le
 ok('url token is not device key',(await app({action:'pull',...prof},a.url.split('/').pop())).status===401);
 ok('no key 401',(await app({action:'pull',...prof})).status===401);
 ok('bad zone 400',(await app({action:'create',timeZone:'x',goalMinutes:1})).status===400);
+{const c=await mk(NewClient,NewT,a.url,{versionNegotiation:{mode:'auto'}}),call=async(n,x={})=>c.callTool({name:n,arguments:x});
+const r=await call('add_plans',{plans:[{title:'電話',date:day,minutes:15}]});ok('timeless sent',!r.isError&&t(r).includes('no time'),t(r));
+ok('old app does not get timeless',(await app({action:'pull',...prof},a.deviceKey)).body.batches.length===0);
+const v2=(await app({action:'pull',version:2,...prof},a.deviceKey)).body.batches;ok('new app gets timeless',v2.length===1&&v2[0].plans[0].timeless===true,JSON.stringify(v2));
+await app({action:'ack',ids:v2.map(x=>x.id)},a.deviceKey);
+ok('read refused when off',(await call('read_days',{from:day,to:day})).isError===true&&!!JSON.parse(t(await call('get_today'))).plans_in_app);
+const today=new Date(Date.now()+9*36e5).toISOString().slice(0,10);
+const shared=await app({action:'share',data:{days:{[today]:{plans:[{title:'写し'}]},[day]:{plans:[{title:'あした'}]}},week_tasks:[{title:'英単語'}]}},a.deviceKey);ok('share',shared.body.ok,JSON.stringify(shared));
+const g=JSON.parse(t(await call('get_today')));ok('today shared',g.today?.plans[0].title==='写し'&&g.week_tasks.length===1&&!!g.as_of,JSON.stringify(g));
+const d=JSON.parse(t(await call('read_days',{from:day,to:day})));ok('read one day',Object.keys(d.days).join()===day,JSON.stringify(d));
+ok('other person sees none',(await (await mk(NewClient,NewT,b.url,{versionNegotiation:{mode:'auto'}})).callTool({name:'read_days',arguments:{from:day,to:day}})).isError===true);
+ok('too large refused',(await app({action:'share',data:{x:'a'.repeat(700000)}},a.deviceKey)).status===413);
+await app({action:'share',data:null},a.deviceKey);ok('unshare',(await call('read_days',{from:day,to:day})).isError===true);}
 const nu=(await app({action:'rotate'},a.deviceKey)).body.url;
 ok('old url dead',(await fetch(a.url,{method:'POST',body:'{}',headers:{'content-type':'application/json'}})).status===404);
-ok('new url works',(await (await mk(OldClient,OldT,nu)).listTools()).tools.length===3);
+ok('new url works',(await (await mk(OldClient,OldT,nu)).listTools()).tools.length===4);
 for(const k of [a,b])ok('delete',(await app({action:'delete'},k.deviceKey)).body.ok);
 ok('deleted url dead',(await fetch(nu,{method:'POST',body:'{}',headers:{'content-type':'application/json'}})).status===404);
 process.exit();

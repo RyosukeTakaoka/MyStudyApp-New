@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// 箱：今週の目標。1回できるたびに、箱が1つうまる。
-struct BoxReview: View {
+/// 今週のタスク。1回できるたびに、しるしが1つ付く。
+struct TaskReview: View {
     @Environment(AppModel.self) private var app
     /// 0 が今週
     @State private var offset = 0
@@ -28,9 +28,9 @@ struct BoxReview: View {
                 if goals.isEmpty {
                     empty(week)
                 } else {
-                    Text("\(offset == 0 ? "今週" : "この週")は箱が \(Text("\(done)").foregroundStyle(Palette.actualText)) / \(total) うまって\(offset < 0 ? "いました" : "います")")
+                    Text("\(offset == 0 ? "今週" : "この週")のタスクは\n\(Text("\(done)").foregroundStyle(Palette.actualText)) / \(total) 回 できて\(offset < 0 ? "いました" : "います")")
                         .font(.title2.bold().monospacedDigit())
-                        .accessibilityIdentifier("boxSentence")
+                        .accessibilityIdentifier("taskSentence")
                     VStack(spacing: 0) {
                         ForEach(goals) { goal in
                             GoalRow(goal: goal) { editing = .existing(goal) }
@@ -38,10 +38,10 @@ struct BoxReview: View {
                         }
                     }
                     .card()
-                    Button("目標を足す", systemImage: "plus") { editing = .new }
+                    Button("タスクを足す", systemImage: "plus") { editing = .new }
                         .buttonStyle(PillButtonStyle(isQuiet: true))
-                        .accessibilityIdentifier("addGoal")
-                    Text("箱を押すと、うまったり戻ったりします。予定を開いて「うめる箱」をえらぶと、その予定が終わった時に自動でうまります。")
+                        .accessibilityIdentifier("addWeekTask")
+                    Text("数字を押すと、しるしが付いたり消えたりします。予定を開いて「今週のタスク」をえらぶと、その予定が終わった時に自動で付きます。")
                         .font(.footnote).foregroundStyle(Palette.secondary)
                 }
             }
@@ -58,14 +58,14 @@ struct BoxReview: View {
         let last = app.store.goals(in: Cal.adding(days: -7, to: week))
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("この週の目標はまだありません").font(.headline)
-                Text("「英単語を5回」のように決めると、できた回数だけ箱がうまります。").font(.subheadline).foregroundStyle(Palette.secondary)
+                Text("この週のタスクはまだありません").font(.headline)
+                Text("「英単語を5回」のように決めると、できた回数だけしるしが付きます。").font(.subheadline).foregroundStyle(Palette.secondary)
             }
-            Button("目標を足す", systemImage: "plus") { editing = .new }
+            Button("タスクを足す", systemImage: "plus") { editing = .new }
                 .buttonStyle(PillButtonStyle())
-                .accessibilityIdentifier("addGoal")
+                .accessibilityIdentifier("addWeekTask")
             if !last.isEmpty {
-                Button("前の週と同じ目標にする") {
+                Button("前の週と同じタスクにする") {
                     for goal in last { app.store.addGoal(title: goal.title, week: week, count: goal.count) }
                 }
                 .buttonStyle(PillButtonStyle(isQuiet: true))
@@ -79,11 +79,12 @@ struct BoxReview: View {
 private struct GoalRow: View {
     let goal: WeekGoal
     let onEdit: () -> Void
+    @Environment(\.reducesMotion) private var reduceMotion
     @Environment(AppModel.self) private var app
 
     var body: some View {
         let done = app.store.filled(goal)
-        // 今日の予定でうまる箱は、青い枠にする
+        // 今日の予定で付くしるしは、青い枠にする
         let waiting = app.store.plans(for: goal).filter { !$0.isDone && Cal.isSameDay($0.day, AppClock.now) }.count
         VStack(alignment: .leading, spacing: 12) {
             Button(action: onEdit) {
@@ -97,11 +98,11 @@ private struct GoalRow: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .accessibilityHint("目標を直す")
+            .accessibilityHint("タスクを直す")
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 4)], alignment: .leading, spacing: 4) {
                 ForEach(0..<goal.count, id: \.self) { index in
                     let isDone = index < done
-                    Button { withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { app.store.tapBox(index, of: goal) } } label: {
+                    Button { withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.6)) { app.store.tapBox(index, of: goal) } } label: {
                         ZStack {
                             RoundedRectangle(cornerRadius: 10).fill(isDone ? Palette.actual : Palette.fill)
                             if !isDone, index < done + waiting { RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.actualBright, lineWidth: 2) }
@@ -118,7 +119,7 @@ private struct GoalRow: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(goal.title)の\(index + 1)つめ")
                     .accessibilityAddTraits(isDone ? .isSelected : [])
-                    .accessibilityIdentifier("box-\(goal.title)-\(index + 1)")
+                    .accessibilityIdentifier("task-\(goal.title)-\(index + 1)")
                 }
             }
         }
@@ -149,14 +150,14 @@ private struct GoalEditor: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("目標（例：英単語）", text: $title).focused($isFocused).accessibilityIdentifier("goalTitle")
-                    Stepper("箱の数：\(count)", value: $count, in: 1...30)
+                    TextField("タスク（例：英単語）", text: $title).focused($isFocused).accessibilityIdentifier("weekTaskTitle")
+                    Stepper("今週する回数：\(count)回", value: $count, in: 1...30)
                 }
                 if let goal {
-                    Section { Button("目標を消す", role: .destructive) { app.store.delete(goal); dismiss() } }
+                    Section { Button("タスクを消す", role: .destructive) { app.store.delete(goal); dismiss() } }
                 }
             }
-            .navigationTitle(goal == nil ? "目標を足す" : "目標")
+            .navigationTitle(goal == nil ? "タスクを足す" : "今週のタスク")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("やめる") { dismiss() } }

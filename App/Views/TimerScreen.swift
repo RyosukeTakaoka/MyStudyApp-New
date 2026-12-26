@@ -2,9 +2,10 @@ import SwiftUI
 
 /// 4 アイランド：「はじめる」を押すと、カードが青いしずくになって画面の上へ吸いこまれる。
 struct TimerScreen: View {
-    let block: PlanBlock
+    /// ほかのタイマーに切りかえると変わる
+    @State private var block: PlanBlock
     @Environment(AppModel.self) private var app
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducesMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
 
     private enum Phase { case ready, launching, running }
@@ -16,6 +17,8 @@ struct TimerScreen: View {
     @State private var isContentUp = false
     @State private var isRingDrawn = false
     @State private var isIslandOpen = false
+
+    init(block: PlanBlock) { _block = State(initialValue: block) }
 
     var body: some View {
         GeometryReader { geo in
@@ -54,10 +57,12 @@ struct TimerScreen: View {
             if !UIAccessibility.isVoiceOverRunning, app.timerClosesItself { dismiss() }
         }
         .onDisappear { app.timerClosesItself = false }
+        // ロック画面のボタンや、ほかの端末で終わった時も閉じる
+        .onChange(of: block.isActive) { _, isActive in if !isActive, phase == .running { dismiss() } }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .onAppear {
-            if app.activeBlock?.id == block.id { showRunning() }
+            if block.isActive { showRunning() }
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: isIslandOpen) { _, open in open && phase == .launching }
     }
@@ -145,15 +150,15 @@ struct TimerScreen: View {
     // MARK: 計っている間
 
     private func running(topInset: CGFloat) -> some View {
-        TimelineView(.periodic(from: .now, by: app.isPaused ? 60 : 1)) { _ in
+        TimelineView(.periodic(from: .now, by: block.isPaused ? 60 : 1)) { _ in
             let now = AppClock.now
-            let remaining = app.remaining(at: now)
+            let remaining = block.remaining(at: now)
             let isOver = remaining < 0
-            let fraction = block.hasLength ? min(1, app.elapsed(at: now) / block.plannedDuration) : 0
+            let fraction = block.hasLength ? min(1, block.actualDuration(at: now) / block.plannedDuration) : 0
             ScrollView {
                 VStack(spacing: 32) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(app.isPaused ? "一時停止中" : "いまの予定").font(.subheadline).foregroundStyle(Palette.secondary)
+                        Text(block.isPaused ? "一時停止中" : "いまの予定").font(.subheadline).foregroundStyle(Palette.secondary)
                         Text(block.title).font(.largeTitle.bold()).lineLimit(3).minimumScaleFactor(0.7)
                     }
                     // 右上の閉じるボタンの分をあける
@@ -164,18 +169,18 @@ struct TimerScreen: View {
                         Circle().stroke(Palette.fill, lineWidth: 12)
                         Circle()
                             .trim(from: 0, to: isRingDrawn ? fraction : 0)
-                            .stroke(isOver ? Palette.over : app.isPaused ? Palette.planDash : Palette.actual, style: StrokeStyle(lineWidth: 12, lineCap: .round))
+                            .stroke(isOver ? Palette.over : block.isPaused ? Palette.planDash : Palette.actual, style: StrokeStyle(lineWidth: 12, lineCap: .round))
                             .rotationEffect(.degrees(-90))
                         VStack(spacing: 4) {
-                            Text(Fmt.elapsed(app.elapsed(at: now)))
+                            Text(Fmt.elapsed(block.actualDuration(at: now)))
                                 .font(.system(size: 56, weight: .bold).monospacedDigit())
-                                .foregroundStyle(isOver ? Palette.over : app.isPaused ? Palette.secondary : .primary)
+                                .foregroundStyle(isOver ? Palette.over : block.isPaused ? Palette.secondary : .primary)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.6)
                                 .accessibilityIdentifier("elapsed")
                             Text(!block.hasLength ? "長さは決めていません"
                                 : isOver ? "予定より \(Fmt.duration(-remaining)) のびています"
-                                : app.isPaused ? "予定 \(Fmt.duration(block.plannedDuration))" : "\(Fmt.time(now.addingTimeInterval(remaining))) まで")
+                                : block.isPaused ? "予定 \(Fmt.duration(block.plannedDuration))" : "\(Fmt.time(now.addingTimeInterval(remaining))) まで")
                                 .font(.subheadline.monospacedDigit()).foregroundStyle(Palette.secondary)
                         }
                         .padding(.horizontal, 20)
@@ -186,7 +191,18 @@ struct TimerScreen: View {
                         Text("このままなら、今日は \(Fmt.time(end)) に終わります")
                             .font(.subheadline.monospacedDigit()).foregroundStyle(Palette.secondary)
                     }
-                    TimerActionButtons(onFinish: close)
+                    VStack(spacing: 16) {
+                        TimerActionButtons(block: block, onFinish: close)
+                        FinishExplanation()
+                    }
+                    if app.activeBlocks.count > 1 {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("ほかに動いているタイマー").font(.footnote.weight(.semibold)).foregroundStyle(Palette.secondary)
+                            ActiveTimerRows(except: block.id) { block = $0 }
+                        }
+                        .padding(16)
+                        .card()
+                    }
                     if app.settings.focusHintOn {
                         Label("コントロールセンターで集中モードをオンにすると、通知が静かになります。", systemImage: "moon.fill")
                             .font(.footnote).foregroundStyle(Palette.secondary)
@@ -218,10 +234,10 @@ struct TimerScreen: View {
     // MARK: 画面の上の黒いカプセル
 
     /// 本物のダイナミックアイランドは、アプリを開いている間は出ない。
-    /// なので同じ場所に同じ形を描いて、左右に輪と経過時間を出す。
+    /// なので同じ場所に同じ形を描いて、左に輪と短い名前、右に経過時間を出す。
     private func islandCapsule(_ island: IslandPlace) -> some View {
         TimelineView(.periodic(from: .now, by: 1)) { _ in
-            let elapsed = app.elapsed(at: AppClock.now)
+            let elapsed = block.actualDuration(at: AppClock.now)
             let isOver = block.hasLength && elapsed > block.plannedDuration
             Capsule()
                 .fill(.black)
@@ -231,10 +247,11 @@ struct TimerScreen: View {
                             Circle().stroke(Palette.line, lineWidth: 3)
                             Circle()
                                 .trim(from: 0, to: block.hasLength ? min(1, elapsed / block.plannedDuration) : 0)
-                                .stroke(isOver ? Palette.over : Palette.actualBright, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                                .stroke(isOver ? Palette.over : app.labels.label(for: block).tint.color, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                                 .rotationEffect(.degrees(-90))
                         }
                         .frame(width: 16, height: 16)
+                        Text(block.title).font(.caption2.weight(.semibold)).foregroundStyle(.white).lineLimit(1).frame(maxWidth: 64, alignment: .leading)
                         Spacer()
                         Text(Fmt.elapsed(elapsed))
                             .font(.subheadline.weight(.semibold).monospacedDigit())

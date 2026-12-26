@@ -88,6 +88,29 @@ enum ScheduleEngine {
         return slots.map(\.end).max()
     }
 
+    /// 今日が終わる時刻。`remaining` は動いているタイマーそれぞれの残り。いちばん長いものが終わるまで手がふさがっているとみる。
+    /// タイマーが無くて、始まる時刻をすぎた予定（`canBeLate` に入っているもの）があれば、いまから始めたとして数える。
+    static func dayEnd(_ slots: [Slot], remaining: [TimeInterval], canBeLate: Set<UUID>, now: Date) -> Date? {
+        var slots = slots
+        var busyUntil = remaining.max().map { now.addingTimeInterval(max(0, $0)) }
+        if busyUntil == nil, let index = slots.firstIndex(where: { canBeLate.contains($0.id) && $0.isPending && $0.start <= now && now < $0.end }) {
+            busyUntil = now.addingTimeInterval(slots[index].duration)
+            slots[index].isPending = false
+        }
+        return projectedEnd(slots, busyUntil: busyUntil, now: now)
+    }
+
+    /// 重なった時間を1回だけ数えた合計。タイマーを同時に動かしても、集中した時間は2倍にならない。
+    static func unionLength(_ spans: [(start: Date, end: Date)]) -> TimeInterval {
+        var total: TimeInterval = 0
+        var reached = Date.distantPast
+        for span in spans.sorted(by: { $0.start < $1.start }) where span.end > reached {
+            total += span.end.timeIntervalSince(max(span.start, reached))
+            reached = span.end
+        }
+        return total
+    }
+
     /// 終わった予定への一言。5分までのずれは予定どおりとみなす。
     static func remark(plannedStart: Date, plannedDuration: TimeInterval, actualStart: Date, actualDuration: TimeInterval) -> String {
         let late = Fmt.minutes(actualStart.timeIntervalSince(plannedStart))
@@ -98,8 +121,8 @@ enum ScheduleEngine {
         return parts.isEmpty ? "予定どおり" : parts.joined(separator: "・")
     }
 
-    /// 同じ時間に重なる予定を横に並べるための列番号と列の数。
-    static func lanes(_ slots: [Slot]) -> [UUID: (lane: Int, count: Int)] {
+    /// 同じ時間に重なる予定を横に並べるための列番号と列の数。`shortest` より短い予定は、その長さがあるものとしてくらべる。
+    static func lanes(_ slots: [Slot], shortest: TimeInterval = 0) -> [UUID: (lane: Int, count: Int)] {
         var result: [UUID: (lane: Int, count: Int)] = [:]
         var group: [(id: UUID, lane: Int)] = []
         var laneEnds: [Date] = []
@@ -111,11 +134,12 @@ enum ScheduleEngine {
             laneEnds = []
         }
         for slot in sorted(slots) {
+            let end = max(slot.end, slot.start.addingTimeInterval(shortest))
             if slot.start >= groupEnd { closeGroup() }
             let lane = laneEnds.firstIndex { $0 <= slot.start } ?? laneEnds.count
-            if lane == laneEnds.count { laneEnds.append(slot.end) } else { laneEnds[lane] = slot.end }
+            if lane == laneEnds.count { laneEnds.append(end) } else { laneEnds[lane] = end }
             group.append((slot.id, lane))
-            groupEnd = max(groupEnd, slot.end)
+            groupEnd = max(groupEnd, end)
         }
         closeGroup()
         return result

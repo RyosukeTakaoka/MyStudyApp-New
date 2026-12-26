@@ -1,7 +1,8 @@
 // 時刻の計算と、AIから届いた予定の確認。通信は使わないので、そのままテストできる。
 
-export type RawPlan = { title: string; start: string; end: string };
-export type Plan = { title: string; start: string; end: string };
+/** 時刻のある予定は start と end、時刻を決めない「やること」は date と、なくてもよい minutes。 */
+export type RawPlan = { title: string; start?: string; end?: string; date?: string; minutes?: number };
+export type Plan = { title: string; start: string; end: string; timeless?: true };
 
 const LOCAL = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/;
 const HOUR = 3_600_000;
@@ -57,17 +58,41 @@ export function readTime(text: string, zone: string): Date | null {
   return new Date(wall - offsetAt(guess, zone));
 }
 
+export function isDay(text: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) && readTime(`${text}T00:00`, "UTC") !== null;
+}
+
+/** 予定1つを、AIに見せる1行にする */
+export function describe(plan: Plan, zone: string): string {
+  const start = localText(new Date(plan.start), zone);
+  if (!plan.timeless) return `${start.replace("T", " ")}–${localText(new Date(plan.end), zone).slice(11)} ${plan.title}`;
+  const minutes = Math.round((Date.parse(plan.end) - Date.parse(plan.start)) / 60_000);
+  return `${start.slice(0, 10)} (no time${minutes ? `, about ${minutes} min` : ""}) ${plan.title}`;
+}
+
 /** すべて正しい時だけ予定を返す。1つでもおかしければ、AIが直せるように理由を返す。 */
 export function checkPlans(raw: RawPlan[], zone: string, now: Date): { plans: Plan[] } | { problems: string[] } {
   const problems: string[] = [];
-  const plans = raw.map((item, index) => {
+  const today = localText(now, zone).slice(0, 10);
+  const plans = raw.map((item, index): Plan => {
     const title = item.title.trim();
     const name = `${index + 1}: ${title || "(no title)"}`;
-    const start = readTime(item.start, zone);
-    const end = readTime(item.end, zone);
     if (!title) problems.push(`${name} — title is empty`);
+    if (item.date !== undefined) {
+      const start = isDay(item.date) ? readTime(`${item.date}T00:00`, zone) : null;
+      if (item.start !== undefined || item.end !== undefined) problems.push(`${name} — use either date (no time) or start and end, not both`);
+      else if (!start) problems.push(`${name} — date must look like 2026-12-26`);
+      else if (item.date < today || start.getTime() > now.getTime() + 90 * 24 * HOUR) {
+        problems.push(`${name} — date must be between today and 90 days from now. Today is ${today}`);
+      }
+      const from = start?.getTime() ?? 0;
+      return { title, start: new Date(from).toISOString(), end: new Date(from + (item.minutes ?? 0) * 60_000).toISOString(), timeless: true };
+    }
+    if (item.minutes !== undefined) problems.push(`${name} — minutes is only for tasks with date and no time`);
+    const start = readTime(item.start ?? "", zone);
+    const end = readTime(item.end ?? "", zone);
     if (!start || !end) {
-      problems.push(`${name} — start and end must look like 2026-12-26T14:00`);
+      problems.push(`${name} — start and end must look like 2026-12-26T14:00. For a task without a time, send date instead`);
     } else if (end <= start) {
       problems.push(`${name} — end must be after start (use the next date if it passes midnight)`);
     } else if (end.getTime() - start.getTime() > 24 * HOUR) {

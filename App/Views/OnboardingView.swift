@@ -19,11 +19,12 @@ struct LoginView: View {
                 SignInButtons { succeeded in
                     if succeeded { app.settings.didPassLogin = true } else { isFailed = true }
                 }
-                Button("ログインしないで使う") { app.settings.didPassLogin = true }
-                    .font(.subheadline)
-                    .foregroundStyle(Palette.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .contentShape(.rect)
+                HStack(spacing: 0) {
+                    quiet("ログインしないで使う") { app.settings.didPassLogin = true }
+                    quiet("見本を見てみる") { app.openSample() }.accessibilityIdentifier("openSample")
+                }
+                Text("ログインすると、iPhoneとiPadで同じ予定とタイマーを使えます。")
+                    .font(.footnote).foregroundStyle(Palette.secondary).multilineTextAlignment(.center)
             }
         }
         .frame(maxWidth: 420)
@@ -36,20 +37,36 @@ struct LoginView: View {
             Text("時間をおいてもう一度ためすか、ログインしないで使ってください。あとから設定でログインできます。")
         }
     }
+
+    private func quiet(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .font(.subheadline)
+            .foregroundStyle(Palette.secondary)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .contentShape(.rect)
+    }
 }
 
 struct AppleSignInButton: View {
     let onFinish: (Bool) -> Void
     @Environment(AppModel.self) private var app
     @Environment(\.colorScheme) private var colorScheme
+    /// 1回のログインだけに使う文字
+    @State private var nonce = ""
 
     var body: some View {
-        SignInWithAppleButton(.signIn) { $0.requestedScopes = [.fullName] } onCompletion: { result in
+        SignInWithAppleButton(.signIn) { request in
+            nonce = AccountAPI.makeVerifier()
+            request.requestedScopes = [.fullName]
+            request.nonce = AccountAPI.hashed(nonce)
+        } onCompletion: { result in
             switch result {
             case .success(let authorization):
                 guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential else { return onFinish(false) }
-                app.account.signIn(credential)
-                onFinish(true)
+                Task {
+                    await app.account.signIn(credential, nonce: nonce)
+                    onFinish(true)
+                }
             case .failure(let error):
                 // 自分でやめた時は何も出さない
                 if (error as? ASAuthorizationError)?.code != .canceled { onFinish(false) }
@@ -173,7 +190,7 @@ struct PageLayout<Content: View>: View {
 
 /// AIの返事から予定が飛んできて並ぶ
 private struct HowItWorks: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducesMotion) private var reduceMotion
     @State private var hasReplied = false
     @State private var hasLanded = false
 
@@ -199,7 +216,7 @@ private struct HowItWorks: View {
                         .offset(x: hasLanded ? 0 : -30, y: hasLanded ? 0 : -120)
                         .animation(reduceMotion ? nil : .spring(response: 0.55, dampingFraction: 0.7).delay(Double(index) * 0.12), value: hasLanded)
                 }
-                OverChip(text: "17:00 に終わります")
+                Text("17:00 に終わります").font(.footnote.weight(.semibold).monospacedDigit())
                     .scaleEffect(hasLanded ? 1 : 0.6)
                     .opacity(hasLanded ? 1 : 0)
                     .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.5).delay(0.8), value: hasLanded)
@@ -227,7 +244,7 @@ private struct HowItWorks: View {
 
 private struct TypingDots: View {
     @State private var isUp = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducesMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 4) {
@@ -266,7 +283,7 @@ private struct SamplePlans: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(Self.plans.enumerated()), id: \.offset) { SampleChip(title: $0.element.title, time: $0.element.time) }
-            OverChip(text: "17:00 に終わります")
+            Text("17:00 に終わります").font(.footnote.weight(.semibold).monospacedDigit())
         }
         .padding(16)
         .card(24)
@@ -356,9 +373,10 @@ struct FeatureSwitches: View {
                 Task { if await !app.setNotifications(on) { deniedFeature = "通知" } }
             }
             if app.settings.notificationsOn {
-                row("始まる5分前の通知", "予定が始まる前にも知らせる", app.settings.remindBeforeOn) { app.setRemindBefore($0) }
+                row("始まる5分前の通知", "予定が始まる前にも知らせる", app.settings.remindBeforeOn) { app.setReminder(\.remindBeforeOn, $0) }
+                row("10分ずれた時の通知", "始めるのがおくれたり、一時停止が続いたりした時に知らせる", app.settings.remindLateOn) { app.setReminder(\.remindLateOn, $0) }
             }
-            row("ロック画面のタイマー", "ダイナミックアイランドにも出る", app.settings.lockScreenTimerOn) { app.setLockScreenTimer($0) }
+            row("ロック画面のタイマー", "ダイナミックアイランドがある機種では、そこにも出る", app.settings.lockScreenTimerOn) { app.setLockScreenTimer($0) }
             row("集中モードの案内", "タイマー中に、オンにする方法を出す", app.settings.focusHintOn, isLast: true) { app.settings.focusHintOn = $0 }
         }
         .alert("\(deniedFeature ?? "")が許可されていません", isPresented: Binding(get: { deniedFeature != nil }, set: { if !$0 { deniedFeature = nil } })) {

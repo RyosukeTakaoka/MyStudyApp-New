@@ -13,6 +13,8 @@ struct PlanDelivery: Decodable {
         let title: String
         let start: Date
         let end: Date
+        /// 時刻を決めない「やること」。`start` はその日の0時。
+        var timeless: Bool?
     }
     let id: String
     let plans: [Plan]
@@ -44,13 +46,18 @@ struct ConnectorAPI {
 
     func pull(_ profile: ConnectorProfile, deviceKey: String) async throws -> [PlanDelivery] {
         struct Reply: Decodable { let batches: [PlanDelivery] }
-        let reply: Reply = try await decode(send("pull", profile: profile, deviceKey: deviceKey))
+        let reply: Reply = try await decode(send("pull", profile: profile, extra: ["version": 2], deviceKey: deviceKey))
         return reply.batches
     }
 
     /// 端末に保存できたことを知らせる。サーバーはこれを受けて予定を消す。
     func acknowledge(_ ids: [String], deviceKey: String) async throws {
         _ = try await send("ack", extra: ["ids": ids], deviceKey: deviceKey)
+    }
+
+    /// AIに見せる写しを置く。`json` が nil なら、置いてある写しを消す。
+    func share(_ json: Any?, deviceKey: String) async throws {
+        _ = try await send("share", extra: ["data": json ?? NSNull()], deviceKey: deviceKey)
     }
 
     func delete(deviceKey: String) async throws {
@@ -95,6 +102,10 @@ final class ConnectorStore {
     private(set) var didExpire = false
     @ObservationIgnored private let api = ConnectorAPI()
     @ObservationIgnored private let isDemo: Bool
+    /// 最後に置いた写し。同じ中身を何度も送らないために覚えておく。
+    @ObservationIgnored private var lastShared: Data?
+    @ObservationIgnored private var isSharing = false
+    private static let sharedKey = "hasSharedWithAI"
 
     init(isDemo: Bool) {
         self.isDemo = isDemo
@@ -104,6 +115,7 @@ final class ConnectorStore {
 
     func create(_ profile: ConnectorProfile) async throws {
         guard account == nil else { return }
+        lastShared = nil
         save(isDemo ? ConnectorAccount(url: "https://example.com/mcp/mihon-1", deviceKey: "demo") : try await api.create(profile))
     }
 
@@ -149,6 +161,23 @@ final class ConnectorStore {
         try? await api.acknowledge(deliveries.map(\.id), deviceKey: account.deviceKey)
     }
 
+    /// 予定と記録の写しを置く。nil なら消す。失敗したら、次に変わった時か、開き直した時にまた送る。
+    func share(_ snapshot: [String: Any]?) async {
+        guard let account, !isDemo, !isSharing else { return }
+        let defaults = UserDefaults.standard
+        let data = snapshot.flatMap { try? JSONSerialization.data(withJSONObject: $0, options: .sortedKeys) }
+        if let data { guard data != lastShared else { return } } else { guard defaults.bool(forKey: Self.sharedKey) else { return } }
+        isSharing = true
+        defer { isSharing = false }
+        // 途中で切れても「消し忘れ」にならないように、送る前にしるしを付ける
+        if data != nil { defaults.set(true, forKey: Self.sharedKey) }
+        do {
+            try await api.share(snapshot, deviceKey: account.deviceKey)
+            lastShared = data
+            if data == nil { defaults.removeObject(forKey: Self.sharedKey) }
+        } catch {}
+    }
+
     private func save(_ new: ConnectorAccount) {
         account = new
         didExpire = false
@@ -163,6 +192,10 @@ final class ConnectorStore {
 
     private func forget() {
         account = nil
-        if !isDemo { Keychain.delete("connector") }
+        lastShared = nil
+        guard !isDemo else { return }
+        Keychain.delete("connector")
+        // 受付といっしょに、写しもサーバーから消えている
+        UserDefaults.standard.removeObject(forKey: Self.sharedKey)
     }
 }

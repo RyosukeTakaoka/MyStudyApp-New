@@ -30,6 +30,11 @@ struct BlockEditor: View {
     @State private var goalID: UUID?
     /// ここでえらび直したラベル。中の nil は「自動」。
     @State private var pickedLabel: String??
+    /// くり返す曜日。0 が月曜。空ならくり返さない。
+    @State private var weekdays: Set<Int> = []
+    @State private var savedWeekdays: Set<Int> = []
+    @State private var isAskingSave = false
+    @State private var isAskingDelete = false
     @FocusState private var isTitleFocused: Bool
 
     init(target: EditorTarget) {
@@ -102,18 +107,35 @@ struct BlockEditor: View {
                     if isTimeless { Text("「今日」の「やること」に出ます。1日が終わる時刻には入りません。") }
                 }
                 Section {
+                    WeekdayPicker(selection: $weekdays)
+                } header: {
+                    Text("くり返し")
+                } footer: {
+                    Text(weekdays.isEmpty ? "曜日を押すと、毎週その曜日にも入ります。" : "\(weekdays.count == 7 ? "毎日" : "毎週 \(WeekdayPicker.names(weekdays)) に")入ります。8週間先まで作っておきます。")
+                }
+                Section {
                     TextField("メモ（なくてもよい）", text: $note, axis: .vertical).lineLimit(1...5)
                     goalPicker
                 }
                 if let block {
-                    if app.activeBlock?.id != block.id { SessionSection(block: block) }
+                    if !block.isActive { SessionSection(block: block) }
                     Section {
                         if block.isPending {
                             Button("次の日にまわす") { app.store.moveToNextDay(block); finish() }
                                 .accessibilityIdentifier("moveToNextDay")
                         }
-                        if app.activeBlock?.id != block.id {
-                            Button("予定を消す", role: .destructive) { app.store.delete(block); finish() }
+                        if !block.isActive {
+                            Button("予定を消す", role: .destructive) {
+                                if rule != nil { isAskingDelete = true } else { app.store.delete(block); finish() }
+                            }
+                            .confirmationDialog("くり返しの予定です", isPresented: $isAskingDelete, titleVisibility: .visible) {
+                                Button("この予定だけ消す", role: .destructive) { app.store.delete(block); finish() }
+                                Button("これからの予定もぜんぶ消す", role: .destructive) {
+                                    if let rule { app.store.endRepeat(rule, from: block.day) }
+                                    app.store.delete(block)
+                                    finish()
+                                }
+                            }
                         }
                     }
                 }
@@ -123,11 +145,19 @@ struct BlockEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("やめる") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("保存", action: save).disabled(trimmed.isEmpty || (!isTimeless && end <= start))
+                    Button("保存") { needsQuestion ? isAskingSave = true : write(toFuture: weekdays != savedWeekdays) }.disabled(trimmed.isEmpty || (!isTimeless && end <= start))
                 }
             }
             .onChange(of: start) { old, new in end = end.addingTimeInterval(new.timeIntervalSince(old)) }
-            .onAppear { isTitleFocused = block == nil }
+            .onAppear {
+                isTitleFocused = block == nil
+                savedWeekdays = rule?.weekdays ?? []
+                weekdays = savedWeekdays
+            }
+            .confirmationDialog("くり返しの予定です", isPresented: $isAskingSave, titleVisibility: .visible) {
+                Button("この予定だけ変える") { write(toFuture: false) }
+                Button("これからの予定もぜんぶ変える") { write(toFuture: true) }
+            }
         }
         .presentationDetents([.medium, .large])
         .countsAsOpenSheet()
@@ -160,13 +190,27 @@ struct BlockEditor: View {
         return estimate == 0 || usual.contains(estimate) ? usual : (usual + [estimate]).sorted()
     }
 
-    // MARK: 今週の箱
+    // MARK: くり返し
+
+    /// いまも続いている、くり返しの決まり
+    private var rule: RepeatRule? {
+        guard let block, let rule = app.store.rule(for: block) else { return nil }
+        return rule.endDay.map { $0 > block.day } ?? true ? rule : nil
+    }
+
+    /// くり返しの予定の中身を変えた時だけ、どこまで変えるかを聞く。曜日を変えた時は、これからの分ぜんぶの話なので聞かない。
+    private var needsQuestion: Bool {
+        guard let block, rule != nil, weekdays == savedWeekdays else { return false }
+        return trimmed != block.title || times.start != block.start || times.end != block.end || isTimeless != block.isTimeless || memo != block.note
+    }
+
+    // MARK: 今週のタスク
 
     @ViewBuilder
     private var goalPicker: some View {
         let goals = app.store.goals(in: Cal.mondayWeekStart(start))
         if !goals.isEmpty {
-            Picker("うめる箱", selection: Binding(get: { goals.contains { $0.id == goalID } ? goalID : nil }, set: { goalID = $0 })) {
+            Picker("今週のタスク", selection: Binding(get: { goals.contains { $0.id == goalID } ? goalID : nil }, set: { goalID = $0 })) {
                 Text("なし").tag(UUID?.none)
                 ForEach(goals) { Text($0.title).tag(Optional($0.id)) }
             }
@@ -175,22 +219,31 @@ struct BlockEditor: View {
 
     // MARK: 保存
 
-    private func save() {
+    private var memo: String { note.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var times: (start: Date, end: Date) {
+        guard isTimeless else { return (start, end) }
         let day = Cal.startOfDay(start)
-        let from = isTimeless ? day : start
-        let to = isTimeless ? day.addingTimeInterval(TimeInterval(estimate) * 60) : end
-        let memo = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        // 週をまたいで動かしたら、前の週の箱とは切りはなす
-        let goal = app.store.goals(in: Cal.mondayWeekStart(day)).contains { $0.id == goalID } ? goalID : nil
+        return (day, day.addingTimeInterval(TimeInterval(estimate) * 60))
+    }
+
+    /// `toFuture` は、くり返しのこれからの予定もまとめて変える時。
+    private func write(toFuture: Bool) {
+        let (from, to) = times
+        // 週をまたいで動かしたら、前の週のタスクとは切りはなす
+        let goal = app.store.goals(in: Cal.mondayWeekStart(from)).contains { $0.id == goalID } ? goalID : nil
         if let pickedLabel {
             app.labels.choose(pickedLabel, for: trimmed)
         } else if let savedChoice {
             app.labels.choose(savedChoice, for: trimmed)
         }
-        if let block {
+        if let block, !toFuture {
             app.store.edit(block, title: trimmed, start: from, end: to, isTimeless: isTimeless, note: memo, goalID: goal)
         } else {
-            app.store.add(title: trimmed, start: from, end: to, isTimeless: isTimeless, note: memo, goalID: goal)
+            let block = block ?? app.store.add(title: trimmed, start: from, end: to, isTimeless: isTimeless, note: memo, goalID: goal)
+            if toFuture {
+                app.store.changeRepeat(from: block, title: trimmed, start: from, end: to, isTimeless: isTimeless, note: memo, goalID: goal, weekdays: weekdays)
+            }
         }
         finish()
     }
@@ -198,6 +251,33 @@ struct BlockEditor: View {
     private func finish() {
         app.refreshLiveActivity()
         dismiss()
+    }
+}
+
+/// 月〜日の丸いボタン
+private struct WeekdayPicker: View {
+    @Binding var selection: Set<Int>
+    private static let days = ["月", "火", "水", "木", "金", "土", "日"]
+
+    static func names(_ selection: Set<Int>) -> String { selection.sorted().map { days[$0] }.joined(separator: "・") }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(Self.days.indices, id: \.self) { index in
+                let isOn = selection.contains(index)
+                Button { if isOn { selection.remove(index) } else { selection.insert(index) } } label: {
+                    Text(Self.days[index]).font(.subheadline.weight(.semibold))
+                        .foregroundStyle(isOn ? .white : .primary)
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .background(isOn ? Palette.actual : Palette.fill, in: .circle)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(Self.days[index])曜日")
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+                .accessibilityIdentifier("weekday-\(index)")
+            }
+        }
     }
 }
 

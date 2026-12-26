@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// ふりかえり。日・週・箱・月を切りかえる。
+/// ふりかえり。日・週・タスク・月を切りかえる。
 struct ReviewView: View {
     var body: some View {
         AdaptiveSplit { ReviewMain() } side: { SidePanel() }
@@ -18,7 +18,7 @@ private struct ReviewMain: View {
             Picker("期間", selection: $app.reviewMode) {
                 Text("日").tag(ReviewMode.day)
                 Text("週").tag(ReviewMode.week)
-                Text("箱").tag(ReviewMode.box)
+                Text("タスク").tag(ReviewMode.task)
                 Text("月").tag(ReviewMode.month)
             }
             .pickerStyle(.segmented)
@@ -26,7 +26,7 @@ private struct ReviewMain: View {
             switch app.reviewMode {
             case .day: DayReview()
             case .week: WeekReview()
-            case .box: BoxReview()
+            case .task: TaskReview()
             case .month: MonthReview()
             }
         }

@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// 使い方。はじめの設定が終わったあとに1回だけ自動で出し、「…」からいつでも見られる。
+/// 使い方。はじめの設定が終わったあとに1回だけ自動で出し、設定からいつでも見られる。
 struct GuideView: View {
-    enum Page: Int, CaseIterable { case hold, check, move, connect }
+    enum Page: Int, CaseIterable { case hold, check, move, learn, connect }
 
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.reducesMotion) private var reduceMotion
     @State private var page: Page = .hold
 
     var body: some View {
@@ -25,14 +26,15 @@ struct GuideView: View {
             }
             .padding(.horizontal, 16)
             TabView(selection: $page) {
-                guidePage(.hold, "長押しでタイマー", "「今日」の予定を長押しすると、その予定のタイマーがすぐに始まります。") { HoldDemo() }
-                guidePage(.check, "終わったら丸をタップ", "右の丸を押すと、予定が終わりになります。タイマーの「完了」でも同じです。") { CheckDemo() }
+                guidePage(.hold, "長押しでタイマー", "「今日」の予定を長押しすると、その予定のタイマーがすぐに始まります。いくつでも同時に動かせます。") { HoldDemo() }
+                guidePage(.check, "終わったら丸をタップ", "右の丸を押すと、予定が終わりになります。") { CheckDemo() }
                 guidePage(.move, "おくれたら、ずらす", "「カレンダー」の日の画面で、予定を少し押さえたまま上下に動かします。うしろの予定と、終わる時刻もいっしょに動きます。") { MoveDemo() }
+                guidePage(.learn, "AIが実績を読んで、つぎに生かす", "予定だけでなく、実際にかかった時間もAIが読めます。のびやすい予定を見つけて、つぎの計画を直してもらえます。") { LearnDemo() }
                 guidePage(.connect, "予定をつなぐ", "ほかのアプリの予定を、ここに読みこめます。") { ConnectGuide() }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             Button(page == .connect ? "はじめる" : "つぎへ") {
-                if let next = Page(rawValue: page.rawValue + 1) { withAnimation { page = next } } else { dismiss() }
+                if let next = Page(rawValue: page.rawValue + 1) { withAnimation(reduceMotion ? nil : .default) { page = next } } else { dismiss() }
             }
             .buttonStyle(PillButtonStyle())
             .padding(.horizontal, 16)
@@ -57,7 +59,7 @@ struct GuideView: View {
     }
 }
 
-// MARK: - 動く見本
+// MARK: - さわってためせる見本
 
 /// 見本の中で画面を押している指
 private struct Finger: View {
@@ -68,52 +70,79 @@ private struct Finger: View {
             .fill(Palette.secondary.opacity(isDown ? 0.45 : 0.2))
             .frame(width: 44, height: 44)
             .scaleEffect(isDown ? 0.85 : 1.15)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
-/// 見本の動きをくり返す。「視差効果を減らす」では、終わりの形だけを見せる。
-private struct DemoLoop<Content: View>: View {
-    let steps: [Double]
-    let label: String
-    @ViewBuilder let content: (Int) -> Content
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var step = 0
+/// さわるまで、指の動きをくり返して見せる。
+private struct FingerHint: View {
+    let isShown: Bool
+    @Environment(\.reducesMotion) private var reduceMotion
+    @State private var isDown = false
 
     var body: some View {
-        content(reduceMotion ? steps.count - 1 : step)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(label)
-            .task {
-                guard !reduceMotion else { return }
-                while !Task.isCancelled {
-                    for index in steps.indices {
-                        withAnimation(.easeInOut(duration: 0.3)) { step = index }
-                        try? await Task.sleep(for: .seconds(steps[index]))
+        if isShown {
+            Finger(isDown: isDown)
+                .task {
+                    guard !reduceMotion else { return }
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: .seconds(0.9))
+                        withAnimation(.easeInOut(duration: 0.3)) { isDown.toggle() }
                     }
                 }
-            }
+        }
     }
 }
 
-private struct HoldDemo: View {
+/// ためす前と、できた後のことば
+private struct TryLine: View {
+    let isDone: Bool
+    let before: String
+    let after: String
+
     var body: some View {
-        DemoLoop(steps: [1, 0.8, 2.6], label: "見本。予定を長押しすると、行が青くなって時間を数えはじめます。") { step in
+        Label(isDone ? after : before, systemImage: isDone ? "checkmark.circle.fill" : "hand.tap")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(isDone ? Palette.actualText : Palette.secondary)
+            .accessibilityIdentifier("tryLine")
+    }
+}
+
+/// 長押しすると、この画面の中で本当にタイマーが動きだす。記録には残らない。
+private struct HoldDemo: View {
+    private struct Running { let index: Int; let since: Date }
+    private static let plans = [("9:00", "企画書", 90), ("11:00", "定例ミーティング", 60)].map { (time: $0.0, title: $0.1, minutes: $0.2) }
+
+    @Environment(\.reducesMotion) private var reduceMotion
+    @State private var running: Running?
+    @State private var hasTried = false
+    @State private var holds = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            TryLine(isDone: hasTried, before: "下の予定を、指で長押ししてみてください", after: "できました。本物の予定でも同じです")
             VStack(spacing: 0) {
-                row("9:00", "企画書", isRunning: step == 2)
-                    .overlay { if step < 2 { Finger(isDown: step == 1) } }
-                Palette.line.frame(height: 1)
-                row("11:00", "定例ミーティング", isRunning: false)
+                ForEach(Self.plans.indices, id: \.self) { index in
+                    row(index)
+                    if index == 0 { Palette.line.frame(height: 1) }
+                }
             }
             .card(24)
+            .clipShape(.rect(cornerRadius: 24))
+            if let running { timer(running).transition(.opacity) }
         }
+        .sensoryFeedback(.impact(weight: .medium), trigger: holds)
     }
 
-    private func row(_ time: String, _ title: String, isRunning: Bool) -> some View {
-        HStack(spacing: 12) {
-            Text(time).font(.subheadline.monospacedDigit())
+    private func row(_ index: Int) -> some View {
+        let plan = Self.plans[index]
+        let isRunning = running?.index == index
+        return HStack(spacing: 12) {
+            Text(plan.time).font(.subheadline.monospacedDigit())
                 .foregroundStyle(isRunning ? Palette.actualText : Palette.secondary)
                 .frame(width: 48, alignment: .leading)
-            Text(title).font(isRunning ? .headline : .body)
+            Text(plan.title).font(isRunning ? .headline : .body)
             Spacer(minLength: 0)
             if isRunning {
                 Text("計っています").font(.footnote.weight(.semibold)).foregroundStyle(Palette.actualText)
@@ -122,50 +151,133 @@ private struct HoldDemo: View {
         .padding(.horizontal, 16)
         .frame(minHeight: 64)
         .background(isRunning ? Palette.runningRow : .clear)
+        .overlay { if index == 0 { FingerHint(isShown: !hasTried) } }
+        .contentShape(.rect)
+        .onLongPressGesture(minimumDuration: 0.45) { start(index) }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(named: "タイマーをはじめる") { start(index) }
+        .accessibilityIdentifier("guidePlan-\(index)")
+    }
+
+    private func timer(_ running: Running) -> some View {
+        let plan = Self.plans[running.index]
+        return TimelineView(.periodic(from: running.since, by: 1)) { _ in
+            let elapsed = Date.now.timeIntervalSince(running.since)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(plan.title).font(.headline)
+                Text(Fmt.elapsed(elapsed)).font(.system(size: 44, weight: .bold).monospacedDigit())
+                    .accessibilityIdentifier("guideElapsed")
+                ProgressView(value: min(elapsed, Double(plan.minutes * 60)), total: Double(plan.minutes * 60)).tint(Palette.actual)
+                HStack {
+                    Text("予定 \(Fmt.duration(minutes: plan.minutes))").font(.footnote).foregroundStyle(Palette.secondary)
+                    Spacer()
+                    Button("とめる") { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { self.running = nil } }
+                        .font(.subheadline.weight(.semibold)).frame(minWidth: 44, minHeight: 44)
+                        .accessibilityIdentifier("guideStop")
+                }
+            }
+        }
+        .padding(16)
+        .card(24)
+    }
+
+    private func start(_ index: Int) {
+        holds += 1
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) {
+            hasTried = true
+            running = Running(index: index, since: .now)
+        }
     }
 }
 
 private struct CheckDemo: View {
+    @State private var isDone = false
+    @State private var hasTried = false
+
     var body: some View {
-        DemoLoop(steps: [1, 0.4, 2.4], label: "見本。右の丸を押すと青くなり、題名に線が引かれます。") { step in
+        VStack(alignment: .leading, spacing: 16) {
+            TryLine(isDone: hasTried, before: "右の丸を押してみてください", after: "できました。もう一度押すと、元にもどります")
             HStack(spacing: 12) {
                 Text("9:00").font(.subheadline.monospacedDigit()).foregroundStyle(Palette.secondary)
                     .frame(width: 48, alignment: .leading)
                 VStack(alignment: .leading, spacing: 4) {
-                    StrikeText(text: "企画書", isStruck: step == 2)
-                    if step == 2 { Text("予定どおり").font(.footnote).foregroundStyle(Palette.secondary) }
+                    StrikeText(text: "企画書", isStruck: isDone)
+                    if isDone { Text("予定どおり").font(.footnote).foregroundStyle(Palette.secondary) }
                 }
                 Spacer(minLength: 0)
-                DoneMark(title: "見本", isDone: step == 2) {}
-                    .disabled(true)
-                    .overlay { if step < 2 { Finger(isDown: step == 1) } }
+                DoneMark(title: "見本", isDone: isDone) {
+                    isDone.toggle()
+                    hasTried = true
+                }
+                .overlay { FingerHint(isShown: !hasTried) }
             }
             .padding(.leading, 16)
             .padding(.trailing, 6)
             .frame(minHeight: 72)
+            .card(24)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("タイマーの終わり方は2つあります").font(.subheadline.weight(.semibold))
+                FinishExplanation()
+            }
+            .padding(16)
             .card(24)
         }
     }
 }
 
 private struct MoveDemo: View {
+    /// 1時間を60ptで描く
+    private static let limit: CGFloat = 60
+    @Environment(\.reducesMotion) private var reduceMotion
+    @State private var offset: CGFloat = 0
+    /// 動かし始めた時の位置
+    @State private var origin: CGFloat = 0
+    @State private var isHeld = false
+    @State private var hasTried = false
+
+    private var minutes: Int { Int(offset / Self.limit * 60) }
+
     var body: some View {
-        DemoLoop(steps: [1, 0.6, 2.4], label: "見本。予定を下へ動かすと、うしろの予定も動き、終わる時刻が17:00から17:30に変わります。") { step in
+        VStack(alignment: .leading, spacing: 16) {
+            TryLine(isDone: hasTried, before: "「資料づくり」を少し押さえて、下へ動かしてみてください", after: "できました。うしろの「ジム」も動きました")
             VStack(alignment: .leading, spacing: 16) {
-                Text(step == 2 ? "17:30 に終わります" : "17:00 に終わります")
+                Text("\(17 + minutes / 60):\(String(format: "%02d", minutes % 60)) に終わります")
                     .font(.headline.monospacedDigit())
-                    .foregroundStyle(step == 2 ? Palette.over : .primary)
-                    .contentTransition(.numericText())
+                    .foregroundStyle(minutes > 0 ? Palette.over : .primary)
+                    .accessibilityIdentifier("guideEnd")
                 ZStack(alignment: .top) {
-                    plan("資料づくり").overlay { Finger(isDown: step > 0) }
-                        .offset(y: step == 2 ? 36 : 0)
+                    plan("資料づくり").overlay { FingerHint(isShown: !hasTried) }
+                        .scaleEffect(isHeld && !reduceMotion ? 1.03 : 1)
+                        .offset(y: offset)
                         .zIndex(1)
-                    plan("ジム").offset(y: step == 2 ? 104 : 68)
+                        .gesture(HoldDragGesture(
+                            isEnabled: true,
+                            onBegan: {
+                                origin = offset
+                                withAnimation(.snappy(duration: 0.2)) { isHeld = true }
+                            },
+                            onMoved: { moved in
+                                // 本物と同じように、15分ずつ動く
+                                offset = min(Self.limit, max(0, ((origin + moved) / 15).rounded() * 15))
+                                if offset != origin { hasTried = true }
+                            },
+                            onEnded: { withAnimation(.snappy(duration: 0.2)) { isHeld = false } }
+                        ))
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("guideMove")
+                        .accessibilityAdjustableAction { direction in
+                            offset = min(Self.limit, max(0, offset + (direction == .increment ? 15 : -15)))
+                            hasTried = true
+                        }
+                    plan("ジム").offset(y: 68 + offset)
+                        .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.6), value: offset)
                 }
-                .frame(maxWidth: .infinity, minHeight: 168, alignment: .top)
+                .frame(maxWidth: .infinity, minHeight: 192, alignment: .top)
             }
             .padding(16)
             .card(24)
+            .sensoryFeedback(.selection, trigger: offset)
         }
     }
 
@@ -178,6 +290,103 @@ private struct MoveDemo: View {
                 RoundedRectangle(cornerRadius: 12)
                     .strokeBorder(Palette.planDash, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
             }
+            .contentShape(.rect)
+    }
+}
+
+/// AIにたのむと、きのうの実績に合わせて、あしたの予定が変わる。中身はすべて見本。
+private struct LearnDemo: View {
+    @Environment(\.reducesMotion) private var reduceMotion
+    /// 0：まだ　1：たのんだ　2：返事が来た
+    @State private var step = 0
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            TryLine(isDone: step == 2, before: "下のボタンで、AIにたのんでみてください", after: "実績に合わせて、予定が30分長くなりました")
+            VStack(alignment: .leading, spacing: 12) {
+                Text("きのうの記録").font(.footnote.weight(.semibold)).foregroundStyle(Palette.secondary)
+                record("資料づくり", planned: 60, actual: 90)
+                record("英語の勉強", planned: 60, actual: 55)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .card(24)
+            if step == 0 {
+                Button("「あしたの予定を立てて」とたのむ", systemImage: "sparkles", action: ask)
+                    .buttonStyle(PillButtonStyle(isQuiet: true))
+                    .accessibilityIdentifier("guideAsk")
+            } else {
+                bubble("あしたの予定を立てて", isMine: true)
+                if step == 2 {
+                    bubble("資料づくりは、きのう予定より30分のびていました。あしたは1時間30分とります。", isMine: false).transition(.opacity)
+                    result.transition(.opacity)
+                }
+            }
+            Text("使うには、\(app.mode == .sample ? "設定" : "つぎのページ")でAIとつないで、「AIが予定と記録を読めるようにする」をオンにします。オンにするまで、AIには見えません。")
+                .font(.footnote).foregroundStyle(Palette.secondary)
+        }
+        .sensoryFeedback(.success, trigger: step) { $1 == 2 }
+    }
+
+    private func ask() {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { step = 1 }
+        Task {
+            try? await Task.sleep(for: .seconds(0.8))
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) { step = 2 }
+        }
+    }
+
+    /// 上が予定、下が実際。のびた分は色を変える。
+    private func record(_ title: String, planned: Int, actual: Int) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title).font(.subheadline.weight(.semibold))
+                Spacer()
+                Text("予定 \(Fmt.duration(minutes: planned)) → 実際 \(Fmt.duration(minutes: actual))").font(.footnote.monospacedDigit())
+                    .foregroundStyle(actual > planned ? Palette.over : Palette.secondary)
+            }
+            GeometryReader { geo in
+                let unit = geo.size.width / 100
+                VStack(alignment: .leading, spacing: 3) {
+                    Capsule().fill(Palette.planDash.opacity(0.6)).frame(width: unit * CGFloat(planned), height: 6)
+                    HStack(spacing: 0) {
+                        Palette.actual.frame(width: unit * CGFloat(min(planned, actual)))
+                        Palette.over.frame(width: unit * CGFloat(max(0, actual - planned)))
+                    }
+                    .frame(height: 6)
+                    .clipShape(.capsule)
+                }
+            }
+            .frame(height: 15)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private func bubble(_ text: String, isMine: Bool) -> some View {
+        Text(text).font(.subheadline)
+            .foregroundStyle(isMine ? .white : .primary)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(isMine ? Palette.actual : Palette.fill, in: .rect(cornerRadius: 18))
+            .frame(maxWidth: .infinity, alignment: isMine ? .trailing : .leading)
+            .accessibilityLabel("\(isMine ? "あなた" : "AI")：\(text)")
+    }
+
+    private var result: some View {
+        HStack(spacing: 12) {
+            Capsule().fill(LabelTint.purple.color).frame(width: 4, height: 36)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("資料づくり").font(.headline)
+                Text("あした 9:00〜10:30").font(.subheadline.monospacedDigit()).foregroundStyle(Palette.secondary)
+            }
+            Spacer(minLength: 0)
+            Text("＋30分").font(.footnote.weight(.semibold)).foregroundStyle(Palette.actualText)
+        }
+        .padding(16)
+        .card(24)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("guideResult")
     }
 }
 
@@ -216,9 +425,11 @@ private struct ConnectGuide: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .card()
-            VStack(alignment: .leading, spacing: 8) {
-                Text("AI（ChatGPT・Claudeなど）").font(.headline)
-                ConnectorCard()
+            if app.mode != .sample {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("AI（ChatGPT・Claudeなど）").font(.headline)
+                    ConnectorCard()
+                }
             }
         }
         .alert("カレンダーが許可されていません", isPresented: $isDenied) {

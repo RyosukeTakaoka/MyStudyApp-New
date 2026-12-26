@@ -6,7 +6,7 @@ struct DayRing: View {
     let day: Date
     let blocks: [PlanBlock]
     @Environment(AppModel.self) private var app
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducesMotion) private var reduceMotion
     /// なぞっている時刻（0時からの分）。指を離しても残す。nil なら、なぞっていない。
     @State private var finger: Double?
     @State private var isOnPlan = false

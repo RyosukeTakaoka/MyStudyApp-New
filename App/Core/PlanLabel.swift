@@ -1,48 +1,6 @@
 import Observation
 import SwiftUI
 
-/// ラベルの色。ぬり（白い文字をのせる）と、点・線・文字に使う色の組。
-enum LabelTint: String, Codable, CaseIterable, Identifiable {
-    case blue, purple, pink, red, green, teal, navy, olive, brown, gray
-
-    var id: String { rawValue }
-
-    /// 予定と実際の箱のぬり。明るい画面でも暗い画面でも同じ。
-    var solid: Color { Palette.pair(hex.light, hex.light) }
-    /// 点・線・小さい文字
-    var color: Color { Palette.pair(hex.light, hex.dark) }
-
-    var name: String {
-        switch self {
-        case .blue: "青"
-        case .purple: "むらさき"
-        case .pink: "ピンク"
-        case .red: "赤"
-        case .green: "緑"
-        case .teal: "青緑"
-        case .navy: "こい水色"
-        case .olive: "黄緑"
-        case .brown: "茶色"
-        case .gray: "グレー"
-        }
-    }
-
-    private var hex: (light: UInt32, dark: UInt32) {
-        switch self {
-        case .blue: (0x2F5FE0, 0x7FA5FF)
-        case .purple: (0x6650D8, 0xA99BFF)
-        case .pink: (0xB82E68, 0xFF7EB0)
-        case .red: (0xB3352F, 0xFF8A80)
-        case .green: (0x157A4C, 0x3DDC97)
-        case .teal: (0x0A6B7B, 0x3DC9DC)
-        case .navy: (0x2F6A8C, 0x7DB4D4)
-        case .olive: (0x5F7324, 0xB5C95A)
-        case .brown: (0x7A6552, 0xC2AA96)
-        case .gray: (0x66666B, 0xA0A0A6)
-        }
-    }
-}
-
 /// 予定につける名前と色。はじめからあるものと、自分で作ったものがある。
 struct PlanLabel: Identifiable, Codable, Equatable, Hashable {
     let id: String
@@ -62,11 +20,29 @@ final class LabelBook {
     private var chosen: [String: String]
     @ObservationIgnored private var cache: [String: PlanLabel] = [:]
     @ObservationIgnored private let defaults: UserDefaults?
+    /// 最後に直した時刻（ミリ秒）と、まだサーバーに送っていないしるし
+    private(set) var updated: Int64
+    @ObservationIgnored var needsSync: Bool { didSet { defaults?.set(needsSync, forKey: "labelsNeedSync") } }
 
     init(defaults: UserDefaults? = nil) {
         self.defaults = defaults
         custom = defaults?.data(forKey: "customLabels").flatMap { try? JSONDecoder().decode([PlanLabel].self, from: $0) } ?? []
         chosen = defaults?.dictionary(forKey: "chosenLabels") as? [String: String] ?? [:]
+        // 前の版で直していた分も、はじめてログインした時に送る
+        updated = defaults?.object(forKey: "labelsUpdated") as? Int64 ?? (defaults?.object(forKey: "chosenLabels") == nil ? 0 : 1)
+        needsSync = defaults?.object(forKey: "labelsNeedSync") as? Bool ?? true
+    }
+
+    /// ほかの端末と同じにするための中身
+    var shared: LabelsData { LabelsData(custom: custom, chosen: chosen) }
+
+    func apply(_ data: LabelsData, updated new: Int64) -> Bool {
+        // 送り終えていれば、サーバーが選んだ方にそろえる。まだなら、新しい方を残す。
+        guard needsSync ? new > updated : new != updated else { return false }
+        custom = data.custom
+        chosen = data.chosen
+        write(updated: new, needsSync: false)
+        return true
     }
 
     var all: [PlanLabel] { custom + LabelWords.builtIn }
@@ -116,12 +92,17 @@ final class LabelBook {
     func reset() {
         custom = []
         chosen = [:]
-        save()
+        write(updated: 0, needsSync: true)
     }
 
     private static func key(_ title: String) -> String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    private func save() {
+    private func save() { write(updated: max(Date.now.milliseconds, updated + 1), needsSync: true) }
+
+    private func write(updated: Int64, needsSync: Bool) {
+        self.updated = updated
+        self.needsSync = needsSync
+        defaults?.set(updated, forKey: "labelsUpdated")
         cache = [:]
         defaults?.set(try? JSONEncoder().encode(custom), forKey: "customLabels")
         defaults?.set(chosen, forKey: "chosenLabels")

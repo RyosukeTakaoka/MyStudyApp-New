@@ -3,13 +3,23 @@ import XCTest
 /// いちばん大事な道を、シミュレータで本当に指を動かして確かめる。
 @MainActor
 final class MainFlowUITests: XCTestCase {
-    override func setUp() async throws { continueAfterFailure = false }
+    override func setUp() async throws {
+        continueAfterFailure = false
+        // 前のテストが横向きで終わっていても、縦向きから始める
+        XCUIDevice.shared.orientation = .portrait
+    }
 
     private func launch(_ screen: String, now: String = "11:40") -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-screen", screen, "-now", now]
         app.launch()
         return app
+    }
+
+    /// iPadのタブは、iPhoneとは部品の種類がちがう
+    private func openTab(_ name: String, _ app: XCUIApplication) {
+        let tab = app.tabBars.buttons[name].firstMatch
+        if tab.waitForExistence(timeout: 3) { tab.tap() } else { app.descendants(matching: .any)[name].firstMatch.tap() }
     }
 
     private func snapshot(_ name: String) {
@@ -38,6 +48,22 @@ final class MainFlowUITests: XCTestCase {
         let today = app.descendants(matching: .any)["endTime"].firstMatch
         XCTAssertTrue(today.waitForExistence(timeout: 5))
         XCTAssertEqual(today.label, "22:05")
+    }
+
+    /// iPadの横向きでも、予定を押さえて動かせる
+    func testDraggingAPlanOnALandscapeIPad() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let app = launch("day", now: "12:30")
+        let plan = app.descendants(matching: .any)["plan-資料づくり"].firstMatch
+        XCTAssertTrue(plan.waitForExistence(timeout: 10))
+        sleep(4)
+        snapshot("padDrag0")
+        let from = plan.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        from.press(forDuration: 0.5, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 60)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        sleep(1)
+        snapshot("padDrag1")
+        XCTAssertTrue(app.descendants(matching: .any)["shiftedEnd"].firstMatch.waitForExistence(timeout: 3))
     }
 
     func testTimerStartsAndFinishes() {
@@ -77,19 +103,54 @@ final class MainFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["pauseTimer"].waitForExistence(timeout: 3))
     }
 
-    func testGuideShowsEveryPageOnce() {
+    /// 使い方は、見本にさわると本当に動く
+    func testGuideCanBeTriedOnEveryPage() {
         let app = launch("guide")
         XCTAssertTrue(app.staticTexts["長押しでタイマー"].waitForExistence(timeout: 12))
         sleep(2)
-        for (index, title) in ["終わったら丸をタップ", "おくれたら、ずらす", "予定をつなぐ"].enumerated() {
-            snapshot("guide\(index + 1)")
-            app.buttons["guideNext"].tap()
-            XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 5))
-            sleep(3)
-        }
-        snapshot("guide4")
+        app.descendants(matching: .any)["guidePlan-1"].firstMatch.press(forDuration: 0.8)
+        let elapsed = app.staticTexts["guideElapsed"]
+        XCTAssertTrue(elapsed.waitForExistence(timeout: 3))
+        let first = elapsed.label
+        sleep(3)
+        XCTAssertNotEqual(elapsed.label, first)
+        snapshot("guide1")
+        app.buttons["guideStop"].tap()
+        XCTAssertTrue(elapsed.waitForNonExistence(timeout: 3))
+
+        app.buttons["guideNext"].tap()
+        XCTAssertTrue(app.staticTexts["終わったら丸をタップ"].waitForExistence(timeout: 5))
+        sleep(1)
+        app.buttons["done-見本"].tap()
+        sleep(1)
+        XCTAssertTrue(app.buttons["done-見本"].isSelected)
+        snapshot("guide2")
+
+        app.buttons["guideNext"].tap()
+        XCTAssertTrue(app.staticTexts["おくれたら、ずらす"].waitForExistence(timeout: 5))
+        sleep(1)
+        let plan = app.descendants(matching: .any)["guideMove"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        plan.press(forDuration: 0.5, thenDragTo: plan.withOffset(CGVector(dx: 0, dy: 45)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertEqual(app.staticTexts["guideEnd"].label, "17:45 に終わります")
+        snapshot("guide3")
+
+        app.buttons["guideNext"].tap()
+        XCTAssertTrue(app.staticTexts["AIが実績を読んで、つぎに生かす"].waitForExistence(timeout: 5))
+        sleep(1)
+        snapshot("guide4a")
+        app.buttons["guideAsk"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["guideResult"].firstMatch.waitForExistence(timeout: 5))
+        sleep(1)
+        snapshot("guide4b")
+
+        app.buttons["guideNext"].tap()
+        XCTAssertTrue(app.staticTexts["予定をつなぐ"].waitForExistence(timeout: 5))
+        sleep(1)
+        snapshot("guide5")
         app.buttons["guideNext"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["endTime"].firstMatch.waitForExistence(timeout: 5))
+        // 見本のタイマーは、本物の記録に残らない
+        XCTAssertFalse(app.buttons["pauseTimer"].exists)
         app.buttons["メニュー"].tap()
         app.buttons["使い方"].tap()
         XCTAssertTrue(app.staticTexts["長押しでタイマー"].waitForExistence(timeout: 5))
@@ -234,15 +295,142 @@ final class MainFlowUITests: XCTestCase {
         snapshot("todayRows")
     }
 
-    func testBoxesFillWhenTapped() {
-        let app = launch("box")
-        let sentence = app.staticTexts["boxSentence"]
+    func testWeekTasksFillWhenTapped() {
+        let app = launch("task")
+        let sentence = app.staticTexts["taskSentence"]
         XCTAssertTrue(sentence.waitForExistence(timeout: 10))
         sleep(3)
         XCTAssertTrue(sentence.label.contains("5 / 10"), sentence.label)
-        app.buttons["box-英単語-5"].tap()
+        app.buttons["task-英単語-5"].tap()
         XCTAssertTrue(sentence.label.contains("6 / 10"), sentence.label)
-        snapshot("box")
+        snapshot("task")
+    }
+
+    /// 2本の指で広げても、指の間にある予定が、上や下に流れていかない
+    func testPinchingKeepsTheTimeUnderTheFingers() {
+        let app = launch("day", now: "12:30")
+        let plan = app.descendants(matching: .any)["plan-資料づくり"].firstMatch
+        XCTAssertTrue(plan.waitForExistence(timeout: 10))
+        sleep(4)
+        let before = plan.frame
+        snapshot("pinch0")
+        plan.pinch(withScale: 1.8, velocity: 1)
+        sleep(1)
+        let wide = plan.frame
+        snapshot("pinch1")
+        XCTAssertGreaterThan(wide.height, before.height * 1.3)
+        XCTAssertEqual(wide.midY, before.midY, accuracy: 30)
+        plan.pinch(withScale: 0.5, velocity: -1)
+        sleep(1)
+        snapshot("pinch2")
+        XCTAssertLessThan(plan.frame.height, wide.height * 0.8)
+        XCTAssertEqual(plan.frame.midY, wide.midY, accuracy: 30)
+        // 広げただけで、予定は動いていないし、開いてもいない
+        XCTAssertFalse(app.descendants(matching: .any)["shiftedEnd"].exists)
+        XCTAssertFalse(app.textFields["planTitle"].exists)
+        // 指をはなした後は、いつもどおり予定を押せる
+        plan.tap()
+        XCTAssertTrue(app.textFields["planTitle"].waitForExistence(timeout: 3))
+    }
+
+    /// 短い予定が続いても、名前と時刻が重ならない
+    func testShortPlansDoNotOverlap() {
+        let app = launch("short", now: "12:30")
+        let titles = ["休憩", "片づけ→TACを出る", "TAC:論点 Anki ① 約28枚", "水をのむ", "メール"]
+        let plans = titles.map { app.descendants(matching: .any)["plan-\($0)"].firstMatch }
+        XCTAssertTrue(plans[0].waitForExistence(timeout: 10))
+        sleep(4)
+        snapshot("short")
+        for (i, a) in plans.enumerated() {
+            for b in plans[(i + 1)...] { XCTAssertFalse(a.frame.insetBy(dx: 1, dy: 1).intersects(b.frame.insetBy(dx: 1, dy: 1)), "\(a.label) と \(b.label)") }
+        }
+    }
+
+    /// タイマーをいくつも同時に動かして、1つだけ終わらせる
+    func testSeveralTimersRunAtOnce() {
+        let app = launch("timers", now: "13:50")
+        let count = app.staticTexts["timerCount"]
+        XCTAssertTrue(count.waitForExistence(timeout: 10))
+        sleep(3)
+        XCTAssertEqual(count.label, "3つ同時に動いています")
+        app.buttons.matching(identifier: "stopTimer").firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["2つ同時に動いています"].waitForExistence(timeout: 3))
+        snapshot("timers")
+        openTab("カレンダー", app)
+        XCTAssertTrue(app.buttons["activeTimer-資料づくり"].waitForExistence(timeout: 5))
+        sleep(1)
+        snapshot("timersDay")
+        app.buttons["activeTimer-資料づくり"].tap()
+        XCTAssertTrue(app.staticTexts["elapsed"].waitForExistence(timeout: 5))
+        sleep(1)
+        snapshot("timersScreen")
+    }
+
+    /// 毎週くり返す予定を作って、これからの分をまとめて消す
+    func testRepeatingAPlan() {
+        let app = launch("today")
+        XCTAssertTrue(app.buttons["予定を追加"].firstMatch.waitForExistence(timeout: 10))
+        sleep(4)
+        app.buttons["予定を追加"].firstMatch.tap()
+        let title = app.textFields["planTitle"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        title.tap()
+        title.typeText("yoga")
+        let first = app.buttons["weekday-0"]
+        for _ in 0..<4 where !first.isHittable { app.swipeUp() }
+        for index in 0..<7 where !app.buttons["weekday-\(index)"].isSelected { app.buttons["weekday-\(index)"].tap() }
+        sleep(1)
+        snapshot("repeat")
+        app.buttons["保存"].tap()
+        app.buttons["次の日"].firstMatch.tap()
+        let row = app.descendants(matching: .any)["row-yoga"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        for _ in 0..<4 where !row.isHittable || row.frame.maxY > app.frame.height - 120 { app.swipeUp() }
+        row.tap()
+        let delete = app.buttons["予定を消す"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        for _ in 0..<6 where !delete.isHittable { app.swipeUp() }
+        delete.tap()
+        let all = app.buttons["これからの予定もぜんぶ消す"].firstMatch
+        XCTAssertTrue(all.waitForExistence(timeout: 3))
+        snapshot("repeatDelete")
+        all.tap()
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+    }
+
+    /// 見本でためして、元の画面にもどる
+    func testTryingTheSampleWithoutLoggingIn() {
+        let app = launch("login")
+        let open = app.buttons["openSample"]
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        sleep(3)
+        open.tap()
+        let close = app.buttons["closeSample"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["endTime"].firstMatch.waitForExistence(timeout: 5))
+        sleep(1)
+        snapshot("sample")
+        openTab("設定", app)
+        XCTAssertTrue(app.switches["reducesMotion"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["accountLink"].exists)
+        close.tap()
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+    }
+
+    func testSettingsReduceMotionAndPrivacy() {
+        let app = launch("settings")
+        let motion = app.switches["reducesMotion"]
+        XCTAssertTrue(motion.waitForExistence(timeout: 10))
+        sleep(3)
+        motion.switches.firstMatch.tap()
+        XCTAssertEqual(motion.value as? String, "1")
+        snapshot("settings")
+        let privacy = app.buttons["privacyLink"]
+        for _ in 0..<8 where !privacy.isHittable || privacy.frame.maxY > app.frame.height - 110 { app.swipeUp() }
+        snapshot("settingsBottom")
+        privacy.tap()
+        XCTAssertTrue(app.staticTexts["iPhoneのカレンダー"].waitForExistence(timeout: 5))
+        snapshot("privacy")
     }
 
     /// 「今日」の画面で、前の日と次の日へ動く
@@ -261,8 +449,7 @@ final class MainFlowUITests: XCTestCase {
         let app = launch("today")
         XCTAssertTrue(app.buttons["メニュー"].waitForExistence(timeout: 10))
         sleep(4)
-        app.buttons["メニュー"].tap()
-        app.buttons["設定"].tap()
+        openTab("設定", app)
         app.buttons["ライト"].tap()
         sleep(1)
         snapshot("settingsLight")
@@ -374,8 +561,7 @@ final class MainFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["AIの予定"].firstMatch.waitForExistence(timeout: 5))
         snapshot("live-arrived")
 
-        app.buttons["メニュー"].tap()
-        app.buttons["設定"].tap()
+        openTab("設定", app)
         let account = app.buttons["accountLink"]
         for _ in 0..<6 where !account.isHittable { app.swipeUp() }
         account.tap()
@@ -388,8 +574,7 @@ final class MainFlowUITests: XCTestCase {
         let app = launch("today")
         XCTAssertTrue(app.buttons["メニュー"].waitForExistence(timeout: 10))
         sleep(4)
-        app.buttons["メニュー"].tap()
-        app.buttons["設定"].tap()
+        openTab("設定", app)
         let link = app.buttons["accountLink"]
         XCTAssertTrue(link.waitForExistence(timeout: 5))
         while !link.isHittable { app.swipeUp() }
@@ -435,7 +620,7 @@ final class MainFlowUITests: XCTestCase {
 
         app = launch("today")
         sleep(4)
-        app.buttons["メニュー"].tap(); app.buttons["設定"].tap(); sleep(1); snapshot("settings")
+        openTab("設定", app); sleep(1); snapshot("settings")
         app = launch("day", now: "12:30")
         sleep(4)
         app.descendants(matching: .any)["plan-資料づくり"].firstMatch.tap(); sleep(1); snapshot("editor")

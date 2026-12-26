@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// 「いま」。デモと画面テストでは時刻をずらして使うので、アプリの中では Date() を直接使わない。
@@ -41,6 +42,9 @@ enum Cal {
         return adding(days: -((weekday + 5) % 7), to: startOfDay(date))
     }
 
+    /// 月曜が 0、日曜が 6
+    static func mondayIndex(_ date: Date) -> Int { (calendar.component(.weekday, from: date) + 5) % 7 }
+
     /// カレンダーの週は日曜はじまり
     static func sundayWeekStart(_ date: Date) -> Date {
         adding(days: 1 - calendar.component(.weekday, from: date), to: startOfDay(date))
@@ -50,8 +54,34 @@ enum Cal {
         calendar.date(from: calendar.dateComponents([.year, .month], from: date))!
     }
 
+    /// 2026-12-26 のような、日の書き方。サーバーやAIとのやりとりに使う。
+    static func key(_ day: Date) -> String {
+        let parts = calendar.dateComponents([.year, .month, .day], from: day)
+        return String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
+    }
+
+    static func day(_ key: String) -> Date? {
+        let numbers = key.split(separator: "-").compactMap { Int($0) }
+        guard numbers.count == 3 else { return nil }
+        return calendar.date(from: DateComponents(year: numbers[0], month: numbers[1], day: numbers[2]))
+    }
+
     static func daysInMonth(_ date: Date) -> Int {
         calendar.range(of: .day, in: .month, for: date)!.count
+    }
+}
+
+extension Date {
+    /// 1970年からのミリ秒。端末どうしで「どちらが新しいか」をくらべる時に使う。
+    var milliseconds: Int64 { Int64((timeIntervalSince1970 * 1000).rounded()) }
+    init(milliseconds: Int64) { self.init(timeIntervalSince1970: Double(milliseconds) / 1000) }
+}
+
+extension UUID {
+    /// 同じ言葉からは、どの端末でも同じ番号ができる。iPhoneとiPadが別々に作った同じ予定を、1つとして扱うために使う。
+    init(stable text: String) {
+        let b = Array(SHA256.hash(data: Data(text.utf8)))
+        self.init(uuid: (b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]))
     }
 }
 

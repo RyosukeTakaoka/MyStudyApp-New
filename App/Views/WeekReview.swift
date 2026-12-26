@@ -10,7 +10,7 @@ private struct DayTotals: Identifiable {
 
 struct WeekReview: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducesMotion) private var reduceMotion
     /// 0 が今週、-1 が先週
     @State private var offset = 0
     @State private var isGrown = true

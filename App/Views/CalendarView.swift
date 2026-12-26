@@ -8,7 +8,7 @@ struct CalendarView: View {
 
 private struct CalendarMain: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducesMotion) private var reduceMotion
     @State private var editor: EditorTarget?
     @State private var cellFrames: [Date: CGRect] = [:]
     /// 7 月：押した日付のマスから広がっている途中の日
@@ -175,7 +175,7 @@ private struct MonthGrid: View {
                         .font(.title2.bold().monospacedDigit())
                 }
                 Palette.line.frame(height: 1)
-                line("集中した時間", Fmt.duration(app.store.focus(blocks).reduce(0) { $0 + $1.actualDuration(at: now) }))
+                line("集中した時間", Fmt.duration(app.focusTime(of: blocks, now: now)))
                 line("できた予定", "\(due.filter(\.isDone).count) / \(due.count)")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -238,7 +238,7 @@ private struct MonthCell: View {
 }
 
 private struct MonthCellStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reducesMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.9 : 1)
