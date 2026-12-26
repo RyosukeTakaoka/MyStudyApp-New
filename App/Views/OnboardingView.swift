@@ -91,7 +91,7 @@ struct OnboardingView: View {
         case .chooseAI:
             PageLayout(title: "ふだん使うAI", text: "なくても使えます。あとから設定でも選べます。") { AIChoiceList(selection: $settings.aiChoice) }
         case .connect:
-            PageLayout(title: "つなぐ", text: "あなた専用のURLを作って、\(aiName)に貼ります。あとから設定でもできます。") { ConnectorCard() }
+            PageLayout(title: "AIとつなぐ", text: "あなた専用のURLを作って、\(aiName)に貼ります。あとから設定でもできます。") { ConnectorCard() }
         case .firstWords:
             PageLayout(title: "最初のひとこと", text: "つないだあとは、\(aiName)にこんなふうに頼みます。") { FirstWords() }
         case .switches:

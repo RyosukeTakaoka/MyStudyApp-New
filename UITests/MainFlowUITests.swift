@@ -457,7 +457,7 @@ final class MainFlowUITests: XCTestCase {
         let link = app.buttons["calendarLink"]
         XCTAssertTrue(link.waitForExistence(timeout: 10))
         sleep(3)
-        for _ in 0..<6 where !link.isHittable || link.frame.maxY > app.frame.height - 110 { app.swipeUp() }
+        for _ in 0..<6 where !link.isHittable || link.frame.maxY > app.frame.height - 90 { app.swipeUp() }
         link.tap()
         let choice = app.buttons["calendarPlace-review"]
         XCTAssertTrue(choice.waitForExistence(timeout: 3))
