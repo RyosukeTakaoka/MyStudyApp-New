@@ -94,6 +94,12 @@ enum Fmt {
         return rest == 0 ? "\(hours)時間" : "\(hours)時間\(rest)分"
     }
 
+    /// 1:17 のような短い長さ
+    static func clockLength(_ interval: TimeInterval) -> String {
+        let total = Int(max(0, interval) / 60)
+        return "\(total / 60):" + String(format: "%02d", total % 60)
+    }
+
     /// 札に出す短い形（+25分）
     static func over(_ interval: TimeInterval) -> String { "+\(minutes(interval))分" }
 
@@ -103,6 +109,6 @@ enum Fmt {
         let (hours, minutes, seconds) = (total / 3600, total / 60 % 60, total % 60)
         return hours > 0
             ? String(format: "%d:%02d:%02d", hours, minutes, seconds)
-            : String(format: "%02d:%02d", minutes, seconds)
+            : String(format: "%d:%02d", minutes, seconds)
     }
 }

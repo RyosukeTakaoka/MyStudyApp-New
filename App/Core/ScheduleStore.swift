@@ -16,10 +16,14 @@ final class ScheduleStore {
     @ObservationIgnored let context: ModelContext
     /// 書きこむたびに増える。画面はこれを見て描き直す。
     private(set) var revision = 0
+    let labels: LabelBook
 
-    init(inMemory: Bool) {
-        let schema = Schema([PlanBlock.self, ActualSession.self])
-        let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: inMemory)
+    /// `url` はテスト用。ふだんは決まった場所に保存する。
+    init(inMemory: Bool, labels: LabelBook? = nil, url: URL? = nil) {
+        self.labels = labels ?? LabelBook()
+        let schema = Schema([PlanBlock.self, ActualSession.self, WeekGoal.self, DayNote.self])
+        let configuration = url.map { ModelConfiguration(schema: schema, url: $0) }
+            ?? ModelConfiguration(schema: schema, isStoredInMemoryOnly: inMemory)
         do {
             // はじめて開いた時はフォルダがまだないので、先に作っておく
             if !inMemory {
@@ -52,10 +56,20 @@ final class ScheduleStore {
         return try? context.fetch(FetchDescriptor<PlanBlock>(predicate: #Predicate { $0.id == id })).first
     }
 
+    /// 食事・移動・睡眠などは、割合にも「集中した時間」にも入れない
+    func focus(_ blocks: [PlanBlock]) -> [PlanBlock] { blocks.filter { !labels.label(for: $0).isLife } }
+
+    /// 夜の睡眠。1日の終わりの時刻には数えない（昼寝は数える）。
+    func isNightSleep(_ block: PlanBlock) -> Bool {
+        guard labels.label(for: block).id == LabelWords.sleep.id else { return false }
+        let minutes = Cal.minutes(of: block.start)
+        return minutes >= 20 * 60 || minutes < 5 * 60
+    }
+
     /// これから先の予定は数えない。終わった予定か、時刻を過ぎた予定だけで割合を出す。
     func stats(_ blocks: [PlanBlock], now: Date) -> PlanStats {
-        blocks.reduce(PlanStats()) { total, block in
-            guard block.isDone || block.end <= now else { return total }
+        focus(blocks).reduce(PlanStats()) { total, block in
+            guard block.isDone || block.isDue(at: now) else { return total }
             let actual = block.actualDuration(at: now)
             // 丸いチェックだけで終わりにした予定は、時間の記録は無くても「できた」と数える
             let achieved = block.isDone && block.sessions.isEmpty ? block.plannedDuration : min(actual, block.plannedDuration)
@@ -67,15 +81,21 @@ final class ScheduleStore {
     // MARK: 書く
 
     @discardableResult
-    func add(title: String, start: Date, end: Date) -> PlanBlock {
+    func add(title: String, start: Date, end: Date, isTimeless: Bool = false, note: String = "", goalID: UUID? = nil) -> PlanBlock {
         let block = PlanBlock(title: title, start: start, end: end, day: Cal.startOfDay(start))
+        block.isTimeless = isTimeless
+        block.note = note
+        block.goalID = goalID
         context.insert(block)
         save()
         return block
     }
 
-    func edit(_ block: PlanBlock, title: String, start: Date, end: Date) {
+    func edit(_ block: PlanBlock, title: String, start: Date, end: Date, isTimeless: Bool = false, note: String = "", goalID: UUID? = nil) {
         block.title = title
+        block.isTimeless = isTimeless
+        block.note = note
+        block.goalID = goalID
         block.start = start
         block.end = end
         block.day = Cal.startOfDay(start)
@@ -86,6 +106,16 @@ final class ScheduleStore {
     func delete(_ block: PlanBlock) {
         block.deletedAt = .now
         block.updatedAt = .now
+        save()
+    }
+
+    /// 同じ時刻のまま、次の日へ移す
+    func moveToNextDay(_ block: PlanBlock) {
+        let (start, end) = (Cal.adding(days: 1, to: block.start), Cal.adding(days: 1, to: block.end))
+        block.start = start
+        block.end = end
+        block.day = Cal.startOfDay(start)
+        touch(block)
         save()
     }
 
@@ -143,6 +173,83 @@ final class ScheduleStore {
         save()
     }
 
+    // MARK: 実際の記録を直す
+
+    func addSession(to block: PlanBlock, start: Date, end: Date) {
+        let session = ActualSession(start: start, end: end)
+        context.insert(session)
+        session.block = block
+        block.updatedAt = .now
+        save()
+    }
+
+    func edit(_ session: ActualSession, start: Date, end: Date) {
+        session.start = start
+        session.end = max(start, end)
+        session.block?.updatedAt = .now
+        save()
+    }
+
+    func delete(_ session: ActualSession) {
+        session.block?.updatedAt = .now
+        context.delete(session)
+        save()
+    }
+
+    // MARK: 今週の箱
+
+    func goals(in week: Date) -> [WeekGoal] {
+        _ = revision
+        return (try? context.fetch(FetchDescriptor<WeekGoal>(predicate: #Predicate { $0.week == week }, sortBy: [SortDescriptor(\.createdAt)]))) ?? []
+    }
+
+    /// 目標につないだ予定（その週の分だけ）
+    func plans(for goal: WeekGoal) -> [PlanBlock] {
+        blocks(from: goal.week, to: Cal.adding(days: 7, to: goal.week)).filter { $0.goalID == goal.id }
+    }
+
+    func filled(_ goal: WeekGoal) -> Int {
+        min(goal.count, goal.checked + plans(for: goal).filter(\.isDone).count)
+    }
+
+    func addGoal(title: String, week: Date, count: Int) {
+        context.insert(WeekGoal(title: title, week: week, count: count))
+        save()
+    }
+
+    func edit(_ goal: WeekGoal, title: String, count: Int) {
+        goal.title = title
+        goal.count = count
+        goal.checked = min(goal.checked, count)
+        save()
+    }
+
+    /// 箱を押した時。うまっている箱を押すと1つ減る（予定とつないだ分は、予定の方でもどす）。
+    func tapBox(_ index: Int, of goal: WeekGoal) {
+        goal.checked = max(0, goal.checked + (index < filled(goal) ? -1 : 1))
+        save()
+    }
+
+    func delete(_ goal: WeekGoal) {
+        for block in plans(for: goal) { block.goalID = nil }
+        context.delete(goal)
+        save()
+    }
+
+    // MARK: ひとことメモ
+
+    func note(on day: Date) -> String { dayNote(day)?.text ?? "" }
+
+    func setNote(_ text: String, on day: Date) {
+        if let note = dayNote(day) { note.text = text } else if !text.isEmpty { context.insert(DayNote(day: day, text: text)) }
+        save()
+    }
+
+    private func dayNote(_ day: Date) -> DayNote? {
+        _ = revision
+        return try? context.fetch(FetchDescriptor<DayNote>(predicate: #Predicate { $0.day == day })).first
+    }
+
     /// 外から来た予定をまとめて反映する。アプリで直した予定・始めた予定・消した予定はそのまま残す。
     func sync(_ incoming: [IncomingPlan], source: PlanSource, from: Date, to: Date) {
         let raw = source.rawValue
@@ -196,6 +303,8 @@ final class ScheduleStore {
     func deleteEverything() {
         for block in (try? context.fetch(FetchDescriptor<PlanBlock>())) ?? [] { context.delete(block) }
         for session in (try? context.fetch(FetchDescriptor<ActualSession>())) ?? [] { context.delete(session) }
+        for goal in (try? context.fetch(FetchDescriptor<WeekGoal>())) ?? [] { context.delete(goal) }
+        for note in (try? context.fetch(FetchDescriptor<DayNote>())) ?? [] { context.delete(note) }
         save()
     }
 

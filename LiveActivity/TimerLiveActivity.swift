@@ -71,6 +71,7 @@ private struct StateView {
     let isPastEnd: Bool
 
     private var isPaused: Bool { state.pausedRemaining != nil }
+    private var isOpenEnded: Bool { state.isOpenEnded == true }
     private var showsNext: Bool { state.isFinished || isPastEnd }
     private var isOver: Bool { !state.isFinished && (isPastEnd || (state.pausedRemaining ?? 0) < 0) }
 
@@ -86,7 +87,7 @@ private struct StateView {
                     .font(.footnote.monospacedDigit()).foregroundStyle(Palette.secondary)
             } else {
                 Text(state.title).font(.headline).lineLimit(1)
-                Text(isPaused ? "一時停止中" : "\(time(state.endsAt)) まで")
+                Text(isPaused ? "一時停止中" : isOpenEnded ? "計っています" : "\(time(state.endsAt)) まで")
                     .font(.footnote.monospacedDigit()).foregroundStyle(Palette.secondary)
             }
         }
@@ -111,16 +112,19 @@ private struct StateView {
         .minimumScaleFactor(0.7)
     }
 
+    @ViewBuilder
     var progress: some View {
-        VStack(spacing: 6) {
-            bar.progressViewStyle(.linear).tint(isOver ? Palette.over : Palette.actual).labelsHidden()
-            HStack {
-                Text(time(state.startsAt))
-                Spacer()
-                Text(time(state.endsAt))
+        if !isOpenEnded || state.isFinished {
+            VStack(spacing: 6) {
+                bar.progressViewStyle(.linear).tint(isOver ? Palette.over : Palette.actual).labelsHidden()
+                HStack {
+                    Text(time(state.startsAt))
+                    Spacer()
+                    if !isOpenEnded { Text(time(state.endsAt)) }
+                }
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(Palette.secondary)
             }
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(Palette.secondary)
         }
     }
 

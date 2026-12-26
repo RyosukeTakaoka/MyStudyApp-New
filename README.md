@@ -2,6 +2,12 @@
 
 予定と実際の時間をくらべて、計画を立て直すアプリ。iOS 18 以上、iPhone と iPad。
 
+- **今日** … 今日が終わる時刻、集中した時間と目標、予定の一覧、時刻のない「やること」、タイマー
+- **カレンダー** … 日（予定と実際の2列・2本の指で広げる・上下にずらす）と月
+- **ふりかえり** … 日（24時間の円・ひとことメモ）、週（棒を押すと中身）、箱（今週の目標）、月（いつ終わるか）
+- **色とラベル** … 予定の名前から自動で付く。直すと、同じ名前の予定にも効く。ことばの表は `App/Core/PlanLabel.swift`。
+  食事・移動・休み・生活・睡眠は「集中した時間」と「予定の◯%」に数えない
+
 Xcode の中での名前は PlanShift、ホーム画面に出る名前は MyStudyApp（仮）。
 
 ## 動かす
@@ -10,10 +16,10 @@ Xcode の中での名前は PlanShift、ホーム画面に出る名前は MyStud
 
 見本データで動かすとき（シミュレータだけ・App Store版には入らない）:
 Xcode の Product > Scheme > Edit Scheme > Run > Arguments に `-demo` を足す。
-`-screen today|guide|day|month|review|week|reviewMonth|morning|timer|wrap|login|onboarding` と `-now 14:10`、`-appearance light|dark` で、画面・時刻・明るさも選べる。
+`-screen today|guide|day|month|review|week|box|reviewMonth|morning|timer|wrap|login|onboarding` と `-now 14:10`、`-appearance light|dark` で、画面・時刻・明るさも選べる。
 
 ## フォルダ
-- `App/Core` … 計算（ScheduleEngine）、保存（ScheduleStore）、カレンダー・通知・ログイン（Services）
+- `App/Core` … 計算（ScheduleEngine）、保存（ScheduleStore）、色とラベル（PlanLabel）、ふりかえりの計算（ReviewMath）、カレンダー・通知・ログイン（Services）
 - `App/Views` … 画面
 - `LiveActivity` … ロック画面とダイナミックアイランド
 - `Shared` … 色、ロゴ、両方で使う型

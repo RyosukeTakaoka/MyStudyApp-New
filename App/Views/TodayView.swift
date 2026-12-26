@@ -13,27 +13,35 @@ private struct TodayMain: View {
     @State private var isShown = false
     @State private var editor: EditorTarget?
     @State private var isShowingSettings = false
+    @State private var isShowingGoal = false
     @State private var isCalendarDenied = false
     @Environment(\.openURL) private var openURL
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 20)) { _ in
             let now = AppClock.now
-            let blocks = app.store.blocks(on: now)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    header(blocks, now: now)
-                    if blocks.isEmpty {
-                        emptyState
-                    } else {
-                        if let end = app.projectedEnd(now: now) { strip(blocks, end: end, now: now) }
-                        NowNextCard(blocks: blocks, now: now)
-                        list(blocks, now: now)
-                        reviewLink
+            let day = app.todayDay
+            let isToday = Cal.isSameDay(day, now)
+            let blocks = app.store.blocks(on: day)
+            VStack(spacing: 0) {
+                dayBar(day, isToday: isToday)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 24) {
+                        if isToday {
+                            if blocks.timed.isEmpty { Text("今日").font(.largeTitle.bold()) } else { hero(blocks, now: now) }
+                            if blocks.isEmpty { emptyState } else { NowNextCard(blocks: blocks.timed, now: now) }
+                        } else {
+                            otherDay(day, blocks: blocks, now: now)
+                        }
+                        if !blocks.timed.isEmpty { list(blocks.timed, isToday: isToday, now: now) }
+                        tasks(blocks.tasks, day: day, isToday: isToday, now: now)
+                        if !blocks.isEmpty, day <= now { reviewLink(day) }
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
+                    .padding(.bottom, 24)
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 24)
+                .id(day)
             }
         }
         .onChange(of: app.isRevealFinished, initial: true) { _, finished in
@@ -48,6 +56,7 @@ private struct TodayMain: View {
         }
         .sheet(item: $editor) { BlockEditor(target: $0) }
         .sheet(isPresented: $isShowingSettings) { SettingsView() }
+        .sheet(isPresented: $isShowingGoal) { GoalSheet() }
         .alert("カレンダーを読めませんでした", isPresented: $isCalendarDenied) {
             Button("設定をひらく") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
             Button("とじる", role: .cancel) {}
@@ -56,43 +65,113 @@ private struct TodayMain: View {
         }
     }
 
+    // MARK: 日付のならび
+
+    private func dayBar(_ day: Date, isToday: Bool) -> some View {
+        HStack(spacing: 8) {
+            IconButton(symbol: "chevron.left", label: "前の日") { app.todayDay = Cal.adding(days: -1, to: day) }
+            Button { app.todayDay = Cal.startOfDay(AppClock.now) } label: {
+                VStack(spacing: 0) {
+                    Text(Fmt.dayWithWeekday(day)).font(.headline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(isToday ? "今日" : "今日へもどる").font(.caption)
+                        .foregroundStyle(isToday ? Palette.secondary : Palette.actualText)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(isToday ? "\(Fmt.dayWithWeekday(day))、今日" : "\(Fmt.dayWithWeekday(day))。今日へもどる")
+            .accessibilityAddTraits(isToday ? .isHeader : .isButton)
+            .accessibilityIdentifier("todayDate")
+            IconButton(symbol: "chevron.right", label: "次の日") { app.todayDay = Cal.adding(days: 1, to: day) }
+            IconButton(symbol: "plus", label: "予定を追加") { editor = .new(day: day) }
+            Menu {
+                Button("1日のまとめ", systemImage: "list.bullet.clipboard") {
+                    app.summary = SummaryTarget(day: Cal.startOfDay(AppClock.now))
+                }
+                Button("目標", systemImage: "flag") { isShowingGoal = true }
+                Button("使い方", systemImage: "questionmark.circle") { app.isShowingGuide = true }
+                Button("設定", systemImage: "gearshape") { isShowingSettings = true }
+            } label: {
+                IconCircle(symbol: "ellipsis")
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("メニュー")
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 4)
+    }
+
     // MARK: 終わる時刻
 
-    private func header(_ blocks: [PlanBlock], now: Date) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                Text(Fmt.dayWithWeekday(now)).font(.subheadline).foregroundStyle(Palette.secondary)
-                Spacer()
-                IconButton(symbol: "plus", label: "予定を追加") { editor = .new(day: now) }
-                Menu {
-                    Button("1日のまとめ", systemImage: "list.bullet.clipboard") {
-                        app.summary = SummaryTarget(day: Cal.startOfDay(AppClock.now))
-                    }
-                    Button("使い方", systemImage: "questionmark.circle") { app.isShowingGuide = true }
-                    Button("設定", systemImage: "gearshape") { isShowingSettings = true }
-                } label: {
-                    IconCircle(symbol: "ellipsis")
+    @ViewBuilder
+    private func hero(_ blocks: [PlanBlock], now: Date) -> some View {
+        if let end = app.projectedEnd(now: now) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("今日の終わり").font(.subheadline).foregroundStyle(Palette.secondary)
+                    Spacer()
+                    Button { isShowingGoal = true } label: { focusLine(now: now).frame(minHeight: 28).contentShape(.rect.inset(by: -8)) }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("目標を変える")
+                        .accessibilityIdentifier("focusTime")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("メニュー")
-            }
-            if let end = app.projectedEnd(now: now) {
                 RollingText(text: Fmt.time(end), isRolled: isShown, symbolColor: Palette.actualBright)
                     .accessibilityIdentifier("endTime")
-                Text(end <= now ? "に終わりました" : "に終わります").font(.title2.weight(.semibold))
-                goalLine(end: end)
-            } else {
-                Text("今日").font(.largeTitle.bold())
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { ending(end, now: now) }
+                    VStack(alignment: .leading, spacing: 4) { ending(end, now: now) }
+                }
+            }
+            strip(blocks.timed, end: end, now: now)
+            let missed = app.missedCount(now: now)
+            if missed > 0 {
+                Text("時間がすぎた予定が\(missed)つあります。この時刻には入れていません。")
+                    .font(.footnote).foregroundStyle(Palette.secondary)
+                    .padding(.top, -8)
             }
         }
     }
 
+    private func focusLine(now: Date) -> some View {
+        let goal = app.settings.focusGoal(on: now)
+        let done = app.focusTime(on: now, now: now)
+        return Text("集中 \(Fmt.clockLength(done)) / \(Fmt.clockLength(goal))")
+            .font(.subheadline.monospacedDigit()).foregroundStyle(Palette.secondary)
+            .accessibilityLabel("集中した時間\(Fmt.duration(done))、目標\(Fmt.duration(goal))")
+    }
+
     @ViewBuilder
-    private func goalLine(end: Date) -> some View {
-        let late = end.timeIntervalSince(app.settings.goal(on: AppClock.now))
+    private func ending(_ end: Date, now: Date) -> some View {
+        Text(end <= now ? "に終わりました" : "に終わります").font(.title2.weight(.semibold))
+        let late = app.lateness(now: now)
         if late > 0 {
-            Text("終えたい時刻より \(Fmt.duration(late)) おそい")
-                .font(.footnote.weight(.semibold)).foregroundStyle(Palette.over)
+            Button { isShowingGoal = true } label: { LateChip(text: "目標より\(Fmt.duration(late))おそい") }
+                .buttonStyle(.plain)
+                .accessibilityHint("目標を変える")
+        }
+    }
+
+    /// 今日ではない日は、その日の終わりか、できた割合だけを出す
+    @ViewBuilder
+    private func otherDay(_ day: Date, blocks: [PlanBlock], now: Date) -> some View {
+        if day < now, let percent = app.store.stats(blocks, now: now).percent {
+            Text("予定の \(Text("\(percent)%").foregroundStyle(Palette.actualText)) を\nできました").font(.title.bold().monospacedDigit())
+        } else if day > now, let end = app.endTime(on: day) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("この日の終わり").font(.subheadline).foregroundStyle(Palette.secondary)
+                RollingText(text: Fmt.time(end), symbolColor: Palette.actualBright)
+                Text("に終わる予定です").font(.title2.weight(.semibold))
+            }
+        } else if blocks.isEmpty {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("この日の予定はありません").font(.headline)
+                Button("予定を追加", systemImage: "plus") { editor = .new(day: day) }.buttonStyle(PillButtonStyle(isQuiet: true))
+            }
+            .padding(16)
+            .card(24)
         }
     }
 
@@ -147,10 +226,10 @@ private struct TodayMain: View {
 
     // MARK: 予定の一覧
 
-    private func list(_ blocks: [PlanBlock], now: Date) -> some View {
+    private func list(_ blocks: [PlanBlock], isToday: Bool = true, now: Date) -> some View {
         VStack(spacing: 0) {
             ForEach(Array(blocks.enumerated()), id: \.element.id) { index, block in
-                PlanRow(block: block, status: status(of: block, now: now), now: now) {
+                PlanRow(block: block, status: status(of: block, now: now), now: now, canHold: isToday) {
                     editor = .existing(block)
                 } onHold: {
                     app.startByHolding(block)
@@ -174,12 +253,31 @@ private struct TodayMain: View {
             guard active.id == block.id else { return .normal }
             return app.isPaused ? .paused : .running
         }
-        return !block.isDone && block.start <= now && now < block.end ? .current : .normal
+        return !block.isTimeless && !block.isDone && block.start <= now && now < block.end ? .current : .normal
     }
 
-    private var reviewLink: some View {
+    // MARK: 時刻のない「やること」
+
+    private func tasks(_ blocks: [PlanBlock], day: Date, isToday: Bool, now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("やること（時刻なし）").font(.footnote.weight(.semibold)).foregroundStyle(Palette.secondary)
+                Spacer()
+                Button("追加", systemImage: "plus") { editor = .newTask(day: day) }
+                    .font(.footnote.weight(.semibold))
+                    .frame(minHeight: 44)
+                    .contentShape(.rect)
+                    .accessibilityLabel("時刻なしのやることを追加")
+                    .accessibilityIdentifier("addTask")
+            }
+            .padding(.horizontal, 4)
+            if !blocks.isEmpty { list(blocks, isToday: isToday, now: now) }
+        }
+    }
+
+    private func reviewLink(_ day: Date) -> some View {
         Button {
-            app.reviewDay = Cal.startOfDay(AppClock.now)
+            app.reviewDay = day
             app.reviewMode = .day
             app.tab = .review
         } label: {
@@ -259,21 +357,34 @@ private struct NowNextCard: View {
     }
 
     private func running(_ block: PlanBlock) -> some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                if app.isPaused {
-                    StatusTag(text: "一時停止中")
-                } else {
-                    Text("いま").font(.footnote).foregroundStyle(Palette.secondary)
+        TimelineView(.periodic(from: .now, by: app.isPaused ? 60 : 1)) { _ in
+            let now = AppClock.now
+            let elapsed = app.elapsed(at: now)
+            let isOver = block.over(at: now) > 0
+            let before = block.sessions.filter { $0.end != nil }.reduce(0) { $0 + ($1.end ?? $1.start).timeIntervalSince($1.start) }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(block.title).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    if app.isPaused { StatusTag(text: "一時停止中") } else { LabelTag(label: app.labels.label(for: block)) }
                 }
-                Text(block.title).font(.headline).lineLimit(2).multilineTextAlignment(.leading)
-            }
-            Spacer(minLength: 0)
-            TimelineView(.periodic(from: .now, by: app.isPaused ? 60 : 1)) { _ in
-                let elapsed = app.elapsed(at: AppClock.now)
                 Text(Fmt.elapsed(elapsed))
-                    .font(.title.bold().monospacedDigit())
-                    .foregroundStyle(elapsed > block.plannedDuration ? Palette.over : .primary)
+                    .font(.system(size: 44, weight: .bold).monospacedDigit())
+                    .foregroundStyle(isOver ? Palette.over : app.isPaused ? Palette.secondary : .primary)
+                if block.hasLength {
+                    ProgressView(value: min(elapsed, block.plannedDuration), total: block.plannedDuration)
+                        .tint(isOver ? Palette.over : app.isPaused ? Palette.planDash : Palette.actual)
+                    HStack {
+                        Text("予定 \(Fmt.duration(block.plannedDuration))")
+                        Spacer()
+                        Text(isOver ? "\(Fmt.duration(block.over(at: now))) のびています" : "あと \(Fmt.duration(app.remaining(at: now)))")
+                            .foregroundStyle(isOver ? Palette.over : Palette.secondary)
+                    }
+                    .font(.footnote.monospacedDigit()).foregroundStyle(Palette.secondary)
+                }
+                if before >= 60, !app.isPaused || block.sessions.count > 1 {
+                    Text("前回までの記録 \(Fmt.duration(before)) をふくむ").font(.caption).foregroundStyle(Palette.secondary)
+                }
             }
         }
         .accessibilityElement(children: .combine)
@@ -282,6 +393,7 @@ private struct NowNextCard: View {
     private func line(_ label: String, _ block: PlanBlock) -> some View {
         HStack(spacing: 12) {
             Text(label).font(.footnote).foregroundStyle(Palette.secondary).frame(width: 28, alignment: .leading)
+            Circle().fill(app.labels.label(for: block).tint.color).frame(width: 10, height: 10)
             Text(block.title).font(label == "いま" ? .headline : .body).lineLimit(1)
             Spacer(minLength: 0)
             Text(Fmt.range(block.start, block.end)).font(.footnote.monospacedDigit()).foregroundStyle(Palette.secondary)

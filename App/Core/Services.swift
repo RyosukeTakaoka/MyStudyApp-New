@@ -17,6 +17,11 @@ final class AppSettings {
     var didOnboard: Bool { didSet { defaults.set(didOnboard, forKey: "didOnboard") } }
     /// 1日を終えたい時刻（0時からの分）
     var goalMinutes: Int { didSet { defaults.set(goalMinutes, forKey: "goalMinutes") } }
+    /// 1日に集中したい時間（分）。平日と土日で分ける。
+    var weekdayFocusMinutes: Int { didSet { defaults.set(weekdayFocusMinutes, forKey: "weekdayFocusMinutes") } }
+    var weekendFocusMinutes: Int { didSet { defaults.set(weekendFocusMinutes, forKey: "weekendFocusMinutes") } }
+    /// 予定が始まる5分前の知らせ
+    var remindBeforeOn: Bool { didSet { defaults.set(remindBeforeOn, forKey: "remindBeforeOn") } }
     var aiChoice: AIChoice? { didSet { defaults.set(aiChoice?.rawValue, forKey: "aiChoice") } }
     var calendarOn: Bool { didSet { defaults.set(calendarOn, forKey: "calendarOn") } }
     var notificationsOn: Bool { didSet { defaults.set(notificationsOn, forKey: "notificationsOn") } }
@@ -36,6 +41,9 @@ final class AppSettings {
         didOnboard = defaults.bool(forKey: "didOnboard")
         didSeeGuide = defaults.bool(forKey: "didSeeGuide")
         goalMinutes = defaults.object(forKey: "goalMinutes") as? Int ?? 23 * 60
+        weekdayFocusMinutes = defaults.object(forKey: "weekdayFocusMinutes") as? Int ?? 4 * 60
+        weekendFocusMinutes = defaults.object(forKey: "weekendFocusMinutes") as? Int ?? 8 * 60
+        remindBeforeOn = defaults.bool(forKey: "remindBeforeOn")
         aiChoice = defaults.string(forKey: "aiChoice").flatMap(AIChoice.init)
         calendarOn = defaults.bool(forKey: "calendarOn")
         notificationsOn = defaults.bool(forKey: "notificationsOn")
@@ -52,11 +60,18 @@ final class AppSettings {
         Cal.time(goalMinutes + (goalMinutes < 5 * 60 ? 24 * 60 : 0), on: day)
     }
 
+    func focusGoal(on day: Date) -> TimeInterval {
+        TimeInterval(Cal.calendar.isDateInWeekend(day) ? weekendFocusMinutes : weekdayFocusMinutes) * 60
+    }
+
     func reset() {
         didPassLogin = false
         didOnboard = false
         didSeeGuide = false
         goalMinutes = 23 * 60
+        weekdayFocusMinutes = 4 * 60
+        weekendFocusMinutes = 8 * 60
+        remindBeforeOn = false
         aiChoice = nil
         calendarOn = false
         notificationsOn = false
@@ -135,6 +150,26 @@ enum NotificationService {
 
     static func cancelTimerEnd() {
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [timerID])
+    }
+
+    private static let planPrefix = "plan-"
+
+    /// 始まる5分前の知らせを、まとめて入れ直す
+    static func replacePlanReminders(_ plans: [(id: UUID, title: String, start: Date)]) {
+        let center = UNUserNotificationCenter.current()
+        center.getPendingNotificationRequests { requests in
+            center.removePendingNotificationRequests(withIdentifiers: requests.map(\.identifier).filter { $0.hasPrefix(planPrefix) })
+            for plan in plans {
+                let seconds = plan.start.addingTimeInterval(-5 * 60).timeIntervalSinceNow
+                guard seconds > 1 else { continue }
+                let content = UNMutableNotificationContent()
+                content.title = "5分後に「\(plan.title)」"
+                content.body = "\(Fmt.time(plan.start)) に始まります。"
+                content.sound = .default
+                center.add(UNNotificationRequest(identifier: planPrefix + plan.id.uuidString, content: content,
+                                                 trigger: UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)))
+            }
+        }
     }
 }
 

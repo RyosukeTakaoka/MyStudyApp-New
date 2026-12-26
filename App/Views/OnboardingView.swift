@@ -352,8 +352,11 @@ struct FeatureSwitches: View {
             row("カレンダー", "iPhoneの予定を読みこむ（書きかえません）", app.settings.calendarOn) { on in
                 Task { if await !app.setCalendar(on) { deniedFeature = "カレンダー" } }
             }
-            row("通知", "予定の時間が来たら知らせる", app.settings.notificationsOn) { on in
+            row("通知", "タイマーが予定の長さになったら知らせる", app.settings.notificationsOn) { on in
                 Task { if await !app.setNotifications(on) { deniedFeature = "通知" } }
+            }
+            if app.settings.notificationsOn {
+                row("始まる5分前の通知", "予定が始まる前にも知らせる", app.settings.remindBeforeOn) { app.setRemindBefore($0) }
             }
             row("ロック画面のタイマー", "ダイナミックアイランドにも出る", app.settings.lockScreenTimerOn) { app.setLockScreenTimer($0) }
             row("集中モードの案内", "タイマー中に、オンにする方法を出す", app.settings.focusHintOn, isLast: true) { app.settings.focusHintOn = $0 }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// ふりかえり。日・週・月を切りかえる。
+/// ふりかえり。日・週・箱・月を切りかえる。
 struct ReviewView: View {
     var body: some View {
         AdaptiveSplit { ReviewMain() } side: { SidePanel() }
@@ -18,6 +18,7 @@ private struct ReviewMain: View {
             Picker("期間", selection: $app.reviewMode) {
                 Text("日").tag(ReviewMode.day)
                 Text("週").tag(ReviewMode.week)
+                Text("箱").tag(ReviewMode.box)
                 Text("月").tag(ReviewMode.month)
             }
             .pickerStyle(.segmented)
@@ -25,6 +26,7 @@ private struct ReviewMain: View {
             switch app.reviewMode {
             case .day: DayReview()
             case .week: WeekReview()
+            case .box: BoxReview()
             case .month: MonthReview()
             }
         }
@@ -59,10 +61,10 @@ private struct DayReview: View {
         let today = Cal.startOfDay(AppClock.now)
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                ReviewHeader(title: Fmt.dayWithWeekday(app.reviewDay), unit: "日", canGoNext: app.reviewDay < today) {
+                ReviewHeader(title: Fmt.dayWithWeekday(app.reviewDay) + (app.reviewDay == today ? "・今日" : ""), unit: "日", canGoNext: app.reviewDay < today) {
                     app.reviewDay = Cal.adding(days: $0, to: app.reviewDay)
                 }
-                DaySummaryView(day: app.reviewDay)
+                DaySummaryView(day: app.reviewDay, isFull: true)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
@@ -73,7 +75,10 @@ private struct DayReview: View {
 /// 1日ぶんのまとめ。「ふりかえり」の日と、まとめのシートで同じものを使う。
 struct DaySummaryView: View {
     let day: Date
+    /// 24時間の円と、記録の一覧も出す
+    var isFull = false
     @Environment(AppModel.self) private var app
+    @State private var editor: EditorTarget?
 
     var body: some View {
         TimelineView(.everyMinute) { _ in
@@ -84,46 +89,137 @@ struct DaySummaryView: View {
                 if let percent = stats.percent {
                     Text("予定の \(Text("\(percent)%").foregroundStyle(Palette.actualText)) を\n\(Cal.isSameDay(day, now) ? "ここまでに" : "実際に")できました")
                         .font(.title2.bold().monospacedDigit())
-                    HStack(alignment: .top, spacing: 12) {
-                        FigureCard(title: "予定", value: Fmt.duration(stats.planned))
-                        FigureCard(title: "実際", value: Fmt.duration(stats.actual))
-                        FigureCard(title: "のびた", value: stats.over >= 60 ? Fmt.over(stats.over) : "なし",
-                                   color: stats.over >= 60 ? Palette.over : .primary)
-                    }
                 } else {
                     Text(blocks.isEmpty ? "この日の予定はありません" : "記録はまだありません").font(.title2.bold())
                 }
-                if !blocks.isEmpty { list(blocks) }
+                if stats.planned > 0 || stats.actual > 0 { figures(blocks, stats: stats, now: now) }
+                LabelTotals(blocks: blocks, now: now)
+                if isFull, !blocks.isEmpty { DayRing(day: day, blocks: blocks) }
+                if !blocks.isEmpty { list(blocks.timed + blocks.tasks) }
+                NoteCard(day: day).id(day)
+                if isFull { SessionList(blocks: blocks, now: now) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .sheet(item: $editor) { BlockEditor(target: $0) }
+    }
+
+    private func figures(_ blocks: [PlanBlock], stats: PlanStats, now: Date) -> some View {
+        let focus = app.store.focus(blocks)
+        let sessions = blocks.flatMap(\.sessions).map { ($0.start, $0.end ?? now) }
+        // 丸いチェックだけで終わりにした予定は、いつやったかわからないので数えない
+        let idle = IdleMath.idle(plans: focus.timed.filter { !($0.isDone && $0.sessions.isEmpty) }.map { ($0.start, $0.end) }, sessions: sessions, until: now)
+        return VStack(spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                FigureCard(title: "ここまでの予定", value: Fmt.duration(stats.planned))
+                FigureCard(title: "集中した時間", value: Fmt.duration(app.focusTime(on: day, now: now)))
+            }
+            HStack(alignment: .top, spacing: 12) {
+                FigureCard(title: "のびた", value: stats.over >= 60 ? Fmt.over(stats.over) : "なし",
+                           color: stats.over >= 60 ? Palette.over : .primary)
+                FigureCard(title: "予定の中で止まっていた", value: idle >= 60 ? Fmt.duration(idle) : "なし")
+            }
         }
     }
 
     private func list(_ blocks: [PlanBlock]) -> some View {
         VStack(spacing: 0) {
             ForEach(Array(blocks.enumerated()), id: \.element.id) { index, block in
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(Fmt.time(block.start)).font(.subheadline.monospacedDigit()).foregroundStyle(Palette.secondary)
-                        .frame(width: 48, alignment: .leading)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(block.title).font(.body)
-                        if let remark = block.remark {
-                            Text(remark).font(.footnote).foregroundStyle(Palette.secondary)
+                Button { editor = .existing(block) } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Text(block.isTimeless ? "—" : Fmt.time(block.start)).font(.subheadline.monospacedDigit()).foregroundStyle(Palette.secondary)
+                            .frame(width: 48, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(block.title).font(.body).multilineTextAlignment(.leading)
+                            HStack(spacing: 8) {
+                                LabelTag(label: app.labels.label(for: block))
+                                if let remark = block.remark {
+                                    Text(remark).font(.footnote).foregroundStyle(Palette.secondary)
+                                }
+                            }
+                        }
+                        Spacer(minLength: 0)
+                        if block.isDone {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.actual).accessibilityLabel("できた")
                         }
                     }
-                    Spacer(minLength: 0)
-                    if block.isDone {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.actual).accessibilityLabel("できた")
-                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .frame(minHeight: 48)
+                    .contentShape(.rect)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .frame(minHeight: 48)
+                .buttonStyle(.plain)
                 .overlay(alignment: .bottom) { if index < blocks.count - 1 { Palette.line.frame(height: 1) } }
                 .accessibilityElement(children: .combine)
             }
         }
         .card()
+    }
+}
+
+/// 今日はどうだったか、のひとことメモ。書き終わったら自動で残る。
+private struct NoteCard: View {
+    let day: Date
+    @Environment(AppModel.self) private var app
+    @State private var text = ""
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("ひとことメモ").font(.footnote.weight(.semibold)).foregroundStyle(Palette.secondary)
+                Spacer()
+                if isFocused { Button("完了") { isFocused = false }.font(.footnote.weight(.semibold)) }
+            }
+            TextField("この日はどうでしたか？", text: $text, axis: .vertical)
+                .lineLimit(2...6)
+                .focused($isFocused)
+                .accessibilityIdentifier("dayNote")
+        }
+        .padding(16)
+        .card()
+        .onAppear { text = app.store.note(on: day) }
+        .onChange(of: isFocused) { _, focused in if !focused { save() } }
+        .onDisappear(perform: save)
+    }
+
+    private func save() {
+        guard text != app.store.note(on: day) else { return }
+        app.store.setNote(text, on: day)
+    }
+}
+
+/// 何時から何時まで何をしたかの一覧。行が多いので、はじめは閉じておく。
+private struct SessionList: View {
+    let blocks: [PlanBlock]
+    let now: Date
+    @Environment(AppModel.self) private var app
+    @State private var isOpen = false
+
+    var body: some View {
+        let rows = blocks.flatMap { block in block.sessions.map { (block: block, session: $0) } }.sorted { $0.session.start < $1.session.start }
+        if !rows.isEmpty {
+            DisclosureGroup(isExpanded: $isOpen) {
+                VStack(spacing: 12) {
+                    ForEach(rows, id: \.session.id) { row in
+                        let end = row.session.end ?? now
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Circle().fill(app.labels.label(for: row.block).tint.color).frame(width: 8, height: 8)
+                            Text(Fmt.range(row.session.start, end)).font(.footnote.monospacedDigit()).foregroundStyle(Palette.secondary)
+                            Text(row.block.title).font(.subheadline).lineLimit(1)
+                            Spacer(minLength: 0)
+                            Text(Fmt.duration(end.timeIntervalSince(row.session.start))).font(.footnote.monospacedDigit()).foregroundStyle(Palette.secondary)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .padding(.top, 12)
+            } label: {
+                Text("この日の記録（\(rows.count)件）").font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary)
+            }
+            .padding(16)
+            .card()
+        }
     }
 }
 
@@ -179,63 +275,6 @@ struct SummarySheet: View {
     }
 }
 
-// MARK: - 月
-
-private struct MonthReview: View {
-    @Environment(AppModel.self) private var app
-    /// 0 が今月、-1 が先月
-    @State private var offset = 0
-
-    var body: some View {
-        let now = AppClock.now
-        let month = Cal.adding(months: offset, to: Cal.monthStart(now))
-        let next = Cal.adding(months: 1, to: month)
-        let blocks = app.store.blocks(from: month, to: next)
-        let total = app.store.stats(blocks, now: now)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                ReviewHeader(title: "\(Fmt.year(month))\(Fmt.month(month))", unit: "月", canGoNext: offset < 0) { offset += $0 }
-                if let percent = total.percent {
-                    Text("\(offset == 0 ? "今月" : "この月")は予定の \(Text("\(percent)%").foregroundStyle(Palette.actualText)) を\n実際にできて\(offset == 0 ? "います" : "ました")")
-                        .font(.title2.bold().monospacedDigit())
-                    weeks(blocks, month: month, next: next, now: now)
-                } else {
-                    Text("この月の記録はまだありません").font(.title2.bold())
-                }
-                ItemTotalsList(blocks: blocks, now: now)
-            }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 24)
-        }
-    }
-
-    /// 週ごとの割合。月をまたぐ週は、この月の分だけを数える。
-    private func weeks(_ blocks: [PlanBlock], month: Date, next: Date, now: Date) -> some View {
-        let byWeek = Dictionary(grouping: blocks) { Cal.mondayWeekStart($0.day) }
-        let rows = byWeek.keys.sorted().compactMap { start in
-            app.store.stats(byWeek[start] ?? [], now: now).percent.map { (start: start, percent: $0) }
-        }
-        return VStack(spacing: 16) {
-            ForEach(rows, id: \.start) { row in
-                let first = max(row.start, month)
-                let last = min(Cal.adding(days: 6, to: row.start), Cal.adding(days: -1, to: next))
-                VStack(spacing: 8) {
-                    HStack {
-                        Text("\(Fmt.day(first))〜\(Fmt.day(last))").font(.subheadline)
-                        Spacer()
-                        Text("\(row.percent)%").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.actualText)
-                    }
-                    .monospacedDigit()
-                    ProgressView(value: Double(row.percent), total: 100).tint(Palette.actual)
-                }
-                .accessibilityElement(children: .combine)
-            }
-        }
-        .padding(16)
-        .card()
-    }
-}
-
 // MARK: - 項目ごと（週と月で使う）
 
 struct ItemTotalsList: View {
@@ -260,6 +299,7 @@ struct ItemTotalsList: View {
                 VStack(spacing: 0) {
                     ForEach(items) { item in
                         HStack(spacing: 12) {
+                            Circle().fill(app.labels.label(for: item.id).tint.color).frame(width: 10, height: 10)
                             Text(item.id).font(.body).lineLimit(1)
                             Spacer(minLength: 0)
                             Text("\(actualText(item.stats)) / \(Fmt.duration(item.stats.planned))")

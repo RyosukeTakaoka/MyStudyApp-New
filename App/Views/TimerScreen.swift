@@ -32,11 +32,28 @@ struct TimerScreen: View {
                     DropletFlight(startedAt: launchedAt, from: CGPoint(x: buttonFrame.midX, y: buttonFrame.midY), to: island.center)
                 }
                 islandCapsule(island)
+                if app.timerClosesItself, phase == .running {
+                    Text("さわると、このまま開いておけます").font(.footnote).foregroundStyle(Palette.secondary)
+                        .padding(.bottom, geo.safeAreaInsets.bottom + 12)
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
                 closeButton(top: geo.safeAreaInsets.top, below: island)
             }
             .ignoresSafeArea()
         }
         .background(Palette.timerBackground)
+        // 始めた直後は、少し見せて自分で閉じる。画面にさわったら、閉じるまで開いておく。
+        .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { _ in
+            if phase == .running, app.timerClosesItself { app.timerClosesItself = false }
+        })
+        .task(id: phase == .running && app.timerClosesItself) {
+            guard phase == .running, app.timerClosesItself, (try? await Task.sleep(for: .seconds(2.6))) != nil else { return }
+            // 読み上げを使っている時は、閉じると聞きのがすので開いておく
+            if !UIAccessibility.isVoiceOverRunning, app.timerClosesItself { dismiss() }
+        }
+        .onDisappear { app.timerClosesItself = false }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .onAppear {
@@ -47,8 +64,8 @@ struct TimerScreen: View {
 
     private func closeButton(top: CGFloat, below island: IslandPlace) -> some View {
         HStack {
-            IconButton(symbol: "chevron.down", label: "とじる") { dismiss() }
             Spacer()
+            IconButton(symbol: "chevron.down", label: "とじる") { dismiss() }
         }
         .padding(.horizontal, 16)
         .padding(.top, max(top, island.center.y + 26))
@@ -59,10 +76,12 @@ struct TimerScreen: View {
     private var readyCard: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("つぎの予定").font(.footnote).foregroundStyle(Palette.secondary)
+                Text(block.isTimeless ? "やること" : "つぎの予定").font(.footnote).foregroundStyle(Palette.secondary)
                 Text(block.title).font(.title2.bold())
-                Text("\(Fmt.range(block.start, block.end))・\(Fmt.duration(block.plannedDuration))")
-                    .font(.subheadline.monospacedDigit()).foregroundStyle(Palette.secondary)
+                HStack(spacing: 8) {
+                    LabelTag(label: app.labels.label(for: block))
+                    if let length { Text(length).font(.subheadline.monospacedDigit()).foregroundStyle(Palette.secondary) }
+                }
             }
             Button(action: launch) {
                 Text("はじめる")
@@ -90,9 +109,15 @@ struct TimerScreen: View {
         .offset(y: isCardGone ? 24 : 0)
     }
 
+    private var length: String? {
+        guard !block.isTimeless else { return block.hasLength ? Fmt.duration(block.plannedDuration) : nil }
+        return "\(Fmt.range(block.start, block.end))・\(Fmt.duration(block.plannedDuration))"
+    }
+
     private func launch() {
         guard phase == .ready else { return }
         app.startTimer(block)
+        app.timerClosesItself = true
         guard !reduceMotion else {
             showRunning()
             return
@@ -124,29 +149,33 @@ struct TimerScreen: View {
             let now = AppClock.now
             let remaining = app.remaining(at: now)
             let isOver = remaining < 0
-            let fraction = min(1, app.elapsed(at: now) / max(block.plannedDuration, 1))
+            let fraction = block.hasLength ? min(1, app.elapsed(at: now) / block.plannedDuration) : 0
             ScrollView {
                 VStack(spacing: 32) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(app.isPaused ? "一時停止中" : "いまの予定").font(.subheadline).foregroundStyle(Palette.secondary)
-                        Text(block.title).font(.largeTitle.bold()).lineLimit(2).minimumScaleFactor(0.7)
+                        Text(block.title).font(.largeTitle.bold()).lineLimit(3).minimumScaleFactor(0.7)
                     }
+                    // 右上の閉じるボタンの分をあける
+                    .padding(.trailing, 56)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                     ZStack {
                         Circle().stroke(Palette.fill, lineWidth: 12)
                         Circle()
                             .trim(from: 0, to: isRingDrawn ? fraction : 0)
-                            .stroke(isOver ? Palette.over : Palette.actual, style: StrokeStyle(lineWidth: 12, lineCap: .round))
+                            .stroke(isOver ? Palette.over : app.isPaused ? Palette.planDash : Palette.actual, style: StrokeStyle(lineWidth: 12, lineCap: .round))
                             .rotationEffect(.degrees(-90))
                         VStack(spacing: 4) {
                             Text(Fmt.elapsed(app.elapsed(at: now)))
                                 .font(.system(size: 56, weight: .bold).monospacedDigit())
-                                .foregroundStyle(isOver ? Palette.over : .primary)
+                                .foregroundStyle(isOver ? Palette.over : app.isPaused ? Palette.secondary : .primary)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.6)
                                 .accessibilityIdentifier("elapsed")
-                            Text(isOver ? "予定より \(Fmt.duration(-remaining)) のびています" : "\(Fmt.time(now.addingTimeInterval(remaining))) まで")
+                            Text(!block.hasLength ? "長さは決めていません"
+                                : isOver ? "予定より \(Fmt.duration(-remaining)) のびています"
+                                : app.isPaused ? "予定 \(Fmt.duration(block.plannedDuration))" : "\(Fmt.time(now.addingTimeInterval(remaining))) まで")
                                 .font(.subheadline.monospacedDigit()).foregroundStyle(Palette.secondary)
                         }
                         .padding(.horizontal, 20)
@@ -154,7 +183,7 @@ struct TimerScreen: View {
                     .frame(width: 240, height: 240)
 
                     if let end = app.projectedEnd(now: now) {
-                        Text("このままなら \(Fmt.time(end)) に終わります")
+                        Text("このままなら、今日は \(Fmt.time(end)) に終わります")
                             .font(.subheadline.monospacedDigit()).foregroundStyle(Palette.secondary)
                     }
                     TimerActionButtons(onFinish: close)
@@ -165,7 +194,7 @@ struct TimerScreen: View {
                 }
                 .frame(maxWidth: 480)
                 .padding(.horizontal, 16)
-                .padding(.top, topInset + 60)
+                .padding(.top, topInset + 4)
                 .padding(.bottom, 32)
                 .frame(maxWidth: .infinity)
             }
@@ -193,7 +222,7 @@ struct TimerScreen: View {
     private func islandCapsule(_ island: IslandPlace) -> some View {
         TimelineView(.periodic(from: .now, by: 1)) { _ in
             let elapsed = app.elapsed(at: AppClock.now)
-            let isOver = elapsed > block.plannedDuration
+            let isOver = block.hasLength && elapsed > block.plannedDuration
             Capsule()
                 .fill(.black)
                 .overlay {
@@ -201,7 +230,7 @@ struct TimerScreen: View {
                         ZStack {
                             Circle().stroke(Palette.line, lineWidth: 3)
                             Circle()
-                                .trim(from: 0, to: min(1, elapsed / max(block.plannedDuration, 1)))
+                                .trim(from: 0, to: block.hasLength ? min(1, elapsed / block.plannedDuration) : 0)
                                 .stroke(isOver ? Palette.over : Palette.actualBright, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                                 .rotationEffect(.degrees(-90))
                         }

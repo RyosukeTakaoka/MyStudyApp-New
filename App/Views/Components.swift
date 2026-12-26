@@ -117,6 +117,21 @@ struct OverChip: View {
     }
 }
 
+/// 「目標より59分おそい」などの、少し大きいオレンジの札
+struct LateChip: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.footnote.weight(.semibold).monospacedDigit())
+            .foregroundStyle(Palette.onOver)
+            .lineLimit(1)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .background(Palette.over, in: .capsule)
+    }
+}
+
 /// 高さ50ptの丸いボタン
 struct PillButtonStyle: ButtonStyle {
     /// 灰色の、2番目のボタン
@@ -183,18 +198,23 @@ struct AdaptiveSplit<Main: View, Side: View>: View {
     @ViewBuilder var main: Main
     @ViewBuilder var side: Side
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var size = CGSize.zero
 
     var body: some View {
-        GeometryReader { geo in
-            if sizeClass == .regular, geo.size.width > geo.size.height {
-                HStack(spacing: 0) {
-                    main.frame(width: geo.size.width * 0.7)
-                    ScrollView { side.padding(16) }
-                        .frame(width: geo.size.width * 0.3)
-                }
-            } else {
-                main
+        // main はいつも同じ場所に置く。分けて書くと、切りかわった時に作り直されて、開いていたシートが閉じてしまう。
+        HStack(spacing: 0) {
+            main.frame(maxWidth: .infinity, maxHeight: .infinity)
+            if sizeClass == .regular, size.width > size.height {
+                ScrollView { side.padding(16) }
+                    .frame(width: size.width * 0.3)
             }
+        }
+        .background {
+            // キーボードが出ても「横長になった」と数えないように、キーボードをのぞいた大きさで見る
+            GeometryReader { geo in
+                Color.clear.onChange(of: geo.size, initial: true) { _, new in size = new }
+            }
+            .ignoresSafeArea(.keyboard)
         }
         .background(Palette.background)
     }
@@ -259,109 +279,5 @@ private struct WeekSentenceCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(20)
         .card(24)
-    }
-}
-
-// MARK: - 予定の追加と編集
-
-enum EditorTarget: Identifiable {
-    case new(day: Date)
-    case existing(PlanBlock)
-    var id: String {
-        switch self {
-        case .new: "new"
-        case .existing(let block): block.id.uuidString
-        }
-    }
-}
-
-struct BlockEditor: View {
-    let target: EditorTarget
-    @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
-    @State private var title: String
-    @State private var start: Date
-    @State private var end: Date
-    @FocusState private var isTitleFocused: Bool
-
-    init(target: EditorTarget) {
-        self.target = target
-        switch target {
-        case .existing(let block):
-            _title = State(initialValue: block.title)
-            _start = State(initialValue: block.start)
-            _end = State(initialValue: block.end)
-        case .new(let day):
-            // 今日なら次の15分から、ほかの日なら9時から
-            let now = AppClock.now
-            let minutes = Cal.isSameDay(day, now) ? min((Cal.minutes(of: now) / 15 + 1) * 15, 23 * 60 + 30) : 9 * 60
-            let start = Cal.time(minutes, on: day)
-            _title = State(initialValue: "")
-            _start = State(initialValue: start)
-            _end = State(initialValue: start.addingTimeInterval(3600))
-        }
-    }
-
-    private var block: PlanBlock? {
-        if case .existing(let block) = target { block } else { nil }
-    }
-
-    private var trimmed: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("予定の名前", text: $title)
-                        .focused($isTitleFocused)
-                        .submitLabel(.done)
-                    DatePicker("はじまり", selection: $start)
-                    DatePicker("おわり", selection: $end, in: start.addingTimeInterval(60)...)
-                } footer: {
-                    if block?.sourceRaw == PlanSource.calendar.rawValue {
-                        Text("iPhoneのカレンダーから読みこんだ予定です。ここで変えても、カレンダーの中身は変わりません。")
-                    }
-                }
-                if let block, app.activeBlock?.id != block.id {
-                    Section("実際の記録") {
-                        if block.sessions.isEmpty {
-                            if block.start <= AppClock.now {
-                                Button("予定どおりできた") { app.store.recordAsPlanned(block); dismiss() }
-                            } else {
-                                Text("まだありません").foregroundStyle(.secondary)
-                            }
-                        } else {
-                            LabeledContent("使った時間", value: Fmt.duration(block.actualDuration(at: AppClock.now)))
-                            Button("記録を消す", role: .destructive) { app.store.clearRecord(block); dismiss() }
-                        }
-                    }
-                    Section {
-                        Button("予定を消す", role: .destructive) { app.store.delete(block); dismiss() }
-                    }
-                }
-            }
-            .navigationTitle(block == nil ? "予定を追加" : "予定")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("やめる") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("保存", action: save).disabled(trimmed.isEmpty || end <= start)
-                }
-            }
-            .onChange(of: start) { old, new in end = end.addingTimeInterval(new.timeIntervalSince(old)) }
-            .onAppear { isTitleFocused = block == nil }
-        }
-        .presentationDetents([.medium, .large])
-        .countsAsOpenSheet()
-    }
-
-    private func save() {
-        if let block {
-            app.store.edit(block, title: trimmed, start: start, end: end)
-        } else {
-            app.store.add(title: trimmed, start: start, end: end)
-        }
-        app.refreshLiveActivity()
-        dismiss()
     }
 }

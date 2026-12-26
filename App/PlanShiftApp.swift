@@ -48,6 +48,7 @@ struct RootView: View {
             app.syncCalendar()
             app.refreshLiveActivity()
             app.showWelcomeIfNeeded()
+            app.refreshReminders()
             Task { await app.account.checkStillValid() }
         }
         // 開いている間は、1分ごとにAIからの予定を見に行く
@@ -56,6 +57,11 @@ struct RootView: View {
                 await app.receiveFromAI()
                 try? await Task.sleep(for: .seconds(60))
             }
+        }
+        // 続けて直している間は待って、落ち着いてから知らせを入れ直す
+        .task(id: app.store.revision) {
+            guard (try? await Task.sleep(for: .seconds(1))) != nil else { return }
+            app.refreshReminders()
         }
         .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged)) { _ in app.syncCalendar() }
     }

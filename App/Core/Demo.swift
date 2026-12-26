@@ -37,6 +37,7 @@ struct DemoOptions {
         case "month": app.tab = .calendar; app.calendarMode = .month
         case "review": app.tab = .review
         case "week": app.tab = .review; app.reviewMode = .week
+        case "box": app.tab = .review; app.reviewMode = .box
         case "reviewMonth": app.tab = .review; app.reviewMode = .month
         case "morning": app.settings.lastMorningDay = Cal.adding(days: -1, to: today)
         case "timer": app.timerBlock = app.nextBlock()
@@ -73,8 +74,19 @@ struct DemoOptions {
                 add("英語の勉強", (20, 0), (21, 30), day: day, actual: ((20, 0), (21, (back * 5) % 30)))
             }
         }
+        store.add(title: "レポートの参考書をさがす", start: today, end: today, isTimeless: true)
+        store.add(title: "歯医者に電話", start: today, end: today.addingTimeInterval(600), isTimeless: true, note: "予約を来週にうつす")
+        let week = Cal.mondayWeekStart(today)
+        store.addGoal(title: "英単語", week: week, count: 7)
+        store.addGoal(title: "ジム", week: week, count: 3)
+        for (goal, done) in zip(store.goals(in: week), [4, 1]) { for index in 0..<done { store.tapBox(index, of: goal) } }
+        for block in store.blocks(on: today) where block.title == "ジム" { block.goalID = store.goals(in: week).last?.id }
         add("企画書の見直し", (9, 0), (10, 30), day: Cal.adding(days: 1, to: today))
         add("ランチ", (12, 0), (13, 0), day: Cal.adding(days: 1, to: today))
+        for ahead in 2...5 {
+            add("企画書", (9, 0), (11, 0), day: Cal.adding(days: ahead, to: today))
+            add("英語の勉強", (20, 0), (21, 30), day: Cal.adding(days: ahead, to: today))
+        }
     }
 }
 #endif

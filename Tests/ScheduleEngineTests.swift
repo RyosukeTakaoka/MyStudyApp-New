@@ -130,7 +130,7 @@ final class ScheduleStoreTests: XCTestCase {
 
     func testCheckedPlanWithoutARecordCountsAsDoneButHasNoRemark() {
         let store = ScheduleStore(inMemory: true)
-        let block = store.add(title: "そうじ", start: at(9), end: at(10))
+        let block = store.add(title: "メモ書き", start: at(9), end: at(10))
         store.markDone(block)
         let stats = store.stats([block], now: at(11))
         XCTAssertEqual(stats.percent, 100)

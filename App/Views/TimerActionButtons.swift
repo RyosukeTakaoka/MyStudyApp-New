@@ -11,9 +11,9 @@ struct TimerActionButtons: View {
                 .buttonStyle(PillButtonStyle())
                 .accessibilityIdentifier("pauseTimer")
             HStack(spacing: 12) {
-                Button("完了") { finish(marksDone: true) }
+                Button("完了", systemImage: "checkmark") { finish(marksDone: true) }
                     .accessibilityIdentifier("finishTimer")
-                Button("記録して終了") { finish(marksDone: false) }
+                Button("記録して終了", systemImage: "stop.fill") { finish(marksDone: false) }
                     .accessibilityIdentifier("stopTimer")
             }
             .buttonStyle(PillButtonStyle(isQuiet: true))

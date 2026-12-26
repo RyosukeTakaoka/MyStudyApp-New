@@ -13,5 +13,7 @@ struct TimerActivityAttributes: ActivityAttributes {
         var nextTitle: String?
         var nextStartsAt: Date?
         var isFinished = false
+        /// 長さを決めていない「やること」。終わりの時刻と進み具合を出さない。
+        var isOpenEnded: Bool?
     }
 }

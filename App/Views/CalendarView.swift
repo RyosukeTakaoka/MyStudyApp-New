@@ -16,17 +16,8 @@ private struct CalendarMain: View {
     @State private var isExpanded = false
 
     var body: some View {
-        @Bindable var app = app
         VStack(spacing: 12) {
             header
-            Picker("表示", selection: $app.calendarMode) {
-                Text("日").tag(CalendarMode.day)
-                Text("月").tag(CalendarMode.month)
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 16)
-            .disabled(openingDay != nil)
-
             GeometryReader { geo in
                 ZStack(alignment: .topLeading) {
                     if app.calendarMode == .month {
@@ -46,29 +37,41 @@ private struct CalendarMain: View {
     private var header: some View {
         let day = app.selectedDay
         let isMonth = app.calendarMode == .month
-        return HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(isMonth ? Fmt.year(day) : Fmt.weekday(day)).font(.subheadline).foregroundStyle(Palette.secondary)
-                Text(isMonth ? Fmt.month(day) : Fmt.day(day)).font(.largeTitle.bold().monospacedDigit())
-                    .lineLimit(1).minimumScaleFactor(0.7)
+        let isToday = Cal.isSameDay(day, AppClock.now)
+        return HStack(alignment: .bottom, spacing: 8) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 8) {
+                    Text(isMonth ? Fmt.year(day) : Fmt.weekday(day) + (isToday ? "・今日" : ""))
+                        .font(.subheadline).foregroundStyle(Palette.secondary)
+                    if isMonth ? Cal.monthStart(day) != Cal.monthStart(AppClock.now) : !isToday {
+                        Button("今日へ") { app.selectedDay = Cal.startOfDay(AppClock.now) }
+                            .font(.subheadline.weight(.semibold))
+                            .contentShape(.rect.inset(by: -12))
+                    }
+                }
+                Button { app.calendarMode = isMonth ? .day : .month } label: {
+                    HStack(spacing: 8) {
+                        Text(isMonth ? Fmt.month(day) : Fmt.day(day)).font(.largeTitle.bold().monospacedDigit())
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                        Image(systemName: isMonth ? "chevron.up" : "chevron.down").font(.headline).foregroundStyle(Palette.secondary)
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isMonth ? "\(Fmt.month(day))。日の画面へもどる" : "\(Fmt.day(day))。月をひらく")
+                .accessibilityIdentifier("toggleMonth")
             }
             Spacer(minLength: 0)
-            if !Cal.isSameDay(day, AppClock.now) {
-                Button("今日") { app.selectedDay = Cal.startOfDay(AppClock.now) }
-                    .font(.subheadline.weight(.semibold)).frame(minWidth: 44, minHeight: 44)
-            }
             IconButton(symbol: "chevron.left", label: isMonth ? "前の月" : "前の日") { isMonth ? moveMonth(-1) : moveDay(-1) }
             IconButton(symbol: "chevron.right", label: isMonth ? "次の月" : "次の日") { isMonth ? moveMonth(1) : moveDay(1) }
             IconButton(symbol: "plus", label: "予定を追加") { editor = .new(day: day) }
         }
         .padding(.horizontal, 16)
+        .disabled(openingDay != nil)
     }
 
     private func dayPage(_ day: Date) -> some View {
-        VStack(spacing: 12) {
-            WeekStrip(selected: day) { app.selectedDay = $0 }
-            DayTimeline(day: day) { editor = .existing($0) }.id(day)
-        }
+        DayTimeline(day: day) { editor = .existing($0) }.id(day)
     }
 
     // MARK: 7 日付のマスから日の画面が広がる
@@ -117,37 +120,6 @@ private struct CalendarMain: View {
     }
 }
 
-/// 日の画面の上に出る1週間
-private struct WeekStrip: View {
-    let selected: Date
-    let onSelect: (Date) -> Void
-
-    var body: some View {
-        let start = Cal.sundayWeekStart(selected)
-        HStack(spacing: 4) {
-            ForEach(0..<7, id: \.self) { index in
-                let day = Cal.adding(days: index, to: start)
-                let isSelected = Cal.isSameDay(day, selected)
-                Button { onSelect(day) } label: {
-                    VStack(spacing: 2) {
-                        Text(Fmt.shortWeekday(day)).font(.system(size: 11))
-                            .foregroundStyle(isSelected ? Palette.onActual : Palette.secondary)
-                        Text("\(Cal.calendar.component(.day, from: day))").font(.headline.monospacedDigit())
-                            .foregroundStyle(isSelected ? .white : .primary)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 56)
-                    .background(isSelected ? Palette.actual : .clear, in: .rect(cornerRadius: 14))
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Fmt.dayWithWeekday(day))
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-            }
-        }
-        .padding(.horizontal, 16)
-    }
-}
-
 private struct MonthGrid: View {
     let month: Date
     @Binding var frames: [Date: CGRect]
@@ -178,7 +150,8 @@ private struct MonthGrid: View {
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("calendar")) } action: { frames[day] = $0 }
                     }
                 }
-                summary(app.store.stats(blocks, now: now))
+                summary(app.store.stats(blocks, now: now), blocks: blocks, now: now)
+                LabelTotals(blocks: blocks, now: now)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
@@ -190,18 +163,34 @@ private struct MonthGrid: View {
     }
 
     @ViewBuilder
-    private func summary(_ stats: PlanStats) -> some View {
+    private func summary(_ stats: PlanStats, blocks: [PlanBlock], now: Date) -> some View {
         if let percent = stats.percent {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(Fmt.month(month))のここまで").font(.footnote).foregroundStyle(Palette.secondary)
-                Text("予定の \(Text("\(percent)%").foregroundStyle(Palette.actualText)) をできています")
-                    .font(.title2.bold().monospacedDigit())
+            let isThisMonth = Cal.monthStart(now) == month
+            let due = app.store.focus(blocks).filter { $0.isDone || $0.isDue(at: now) }
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(isThisMonth ? "\(Fmt.month(month))の\(Cal.calendar.component(.day, from: now))日間" : Fmt.month(month))
+                        .font(.footnote).foregroundStyle(Palette.secondary)
+                    Text("予定の \(Text("\(percent)%").foregroundStyle(Palette.actualText)) をできて\(isThisMonth ? "います" : "ました")")
+                        .font(.title2.bold().monospacedDigit())
+                }
+                Palette.line.frame(height: 1)
+                line("集中した時間", Fmt.duration(app.store.focus(blocks).reduce(0) { $0 + $1.actualDuration(at: now) }))
+                line("できた予定", "\(due.filter(\.isDone).count) / \(due.count)")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(16)
             .card()
         }
+    }
+
+    private func line(_ title: String, _ value: String) -> some View {
+        HStack {
+            Text(title).font(.subheadline.weight(.semibold))
+            Spacer()
+            Text(value).font(.subheadline.monospacedDigit())
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -220,8 +209,8 @@ private struct MonthCell: View {
                     .foregroundStyle(isToday ? .white : .primary)
                 ZStack(alignment: .leading) {
                     if stats.planned > 0 {
-                        Capsule().fill(Palette.line)
-                        Capsule().fill(isOver ? Palette.over : (isToday ? .white : Palette.actual))
+                        Capsule().fill(isToday ? .white.opacity(0.35) : Palette.line)
+                        Capsule().fill(isToday ? .white : isOver ? Palette.over : Palette.actual)
                             .frame(width: 24 * min(1, stats.achieved / stats.planned))
                     } else if planCount > 0 {
                         // これからの予定がある日は点だけ
@@ -231,7 +220,7 @@ private struct MonthCell: View {
                 .frame(width: 24, height: 4)
             }
             .frame(maxWidth: .infinity, minHeight: 56)
-            .background(isToday ? Palette.actual : .clear, in: .rect(cornerRadius: 14))
+            .background(isToday ? Palette.actual : Palette.card, in: .rect(cornerRadius: 14))
             .contentShape(.rect)
         }
         .buttonStyle(MonthCellStyle())

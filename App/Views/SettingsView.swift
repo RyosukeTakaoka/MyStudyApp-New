@@ -9,14 +9,13 @@ struct SettingsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    section("1日を終えたい時刻") {
-                        DatePicker("時刻", selection: Binding(
-                            get: { Cal.time(settings.goalMinutes, on: AppClock.now) },
-                            set: { settings.goalMinutes = Cal.minutes(of: $0) }
-                        ), displayedComponents: .hourAndMinute)
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 56)
-                        .card()
+                    section("目標") { GoalFields() }
+                    section("予定") {
+                        NavigationLink { LabelListView() } label: {
+                            linkRow("色とラベル", "予定の名前から自動で付きます。自分でも作れます")
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("labelLink")
                     }
                     section("明るさ") {
                         Picker("明るさ", selection: $settings.appearance) {
@@ -31,18 +30,8 @@ struct SettingsView: View {
                     }
                     section("アカウント") {
                         NavigationLink { AccountView() } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(app.account.isSignedIn ? (app.account.name ?? "\(app.account.methodLabel)でログイン中") : "ログインしていません")
-                                    Text("ログイン・データの削除").font(.footnote).foregroundStyle(Palette.secondary)
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.right").foregroundStyle(Palette.secondary)
-                            }
-                            .padding(.horizontal, 16)
-                            .frame(minHeight: 56)
-                            .contentShape(.rect)
-                            .card()
+                            linkRow(app.account.isSignedIn ? (app.account.name ?? "\(app.account.methodLabel)でログイン中") : "ログインしていません",
+                                    "ログイン・データの削除")
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("accountLink")
@@ -57,6 +46,22 @@ struct SettingsView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("とじる") { dismiss() } } }
         }
         .countsAsOpenSheet()
+    }
+
+    private func linkRow(_ title: String, _ detail: String) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(detail).font(.footnote).foregroundStyle(Palette.secondary)
+            }
+            Spacer()
+            Image(systemName: "chevron.right").foregroundStyle(Palette.secondary)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .frame(minHeight: 56)
+        .contentShape(.rect)
+        .card()
     }
 
     private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {

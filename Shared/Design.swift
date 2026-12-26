@@ -37,7 +37,7 @@ enum Palette {
     /// タイマーが動いている行のぬり。ほかの意味では使わない。
     static let runningRow = pair(0xDFE8FF, 0x16213D)
 
-    private static func pair(_ light: UInt32, _ dark: UInt32) -> Color {
+    static func pair(_ light: UInt32, _ dark: UInt32) -> Color {
         Color(uiColor: UIColor { UIColor(hex: $0.userInterfaceStyle == .light ? light : dark) })
     }
 }

@@ -8,26 +8,37 @@ struct PlanRow: View {
     let block: PlanBlock
     let status: Status
     let now: Date
+    /// 今日の予定だけ、長押しでタイマーを始められる
+    var canHold = true
     let onOpen: () -> Void
     let onHold: () -> Void
     let onToggle: () -> Void
     @State private var holds = 0
+    @Environment(AppModel.self) private var app
 
     var body: some View {
+        let label = app.labels.label(for: block)
         HStack(spacing: 0) {
             Group {
                 HStack(spacing: 12) {
-                    Text(Fmt.time(block.start))
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(status == .running ? Palette.actualText : Palette.secondary)
-                        .frame(width: 48, alignment: .leading)
+                    if !block.isTimeless {
+                        Text(Fmt.time(block.start))
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(status == .running ? Palette.actualText : Palette.secondary)
+                            .frame(width: 48, alignment: .leading)
+                    }
+                    Capsule().fill(label.tint.color).frame(width: 4).padding(.vertical, 2)
                     VStack(alignment: .leading, spacing: 4) {
                         if let tag { StatusTag(text: tag) }
                         StrikeText(text: block.title, isStruck: block.isDone)
                             .font(status == .normal ? .body : .headline)
-                        if status == .running || status == .paused { progress }
-                        if let remark = block.remark {
-                            Text(remark).font(.footnote).foregroundStyle(Palette.secondary)
+                        if block.hasLength, status == .running || status == .paused { progress }
+                        HStack(spacing: 8) {
+                            LabelTag(label: label)
+                            if let detail { Text(detail).font(.footnote.monospacedDigit()).foregroundStyle(Palette.secondary).lineLimit(2) }
+                        }
+                        if !block.note.isEmpty {
+                            Text(block.note).font(.footnote).foregroundStyle(Palette.secondary).lineLimit(2)
                         }
                     }
                     Spacer(minLength: 0)
@@ -39,19 +50,29 @@ struct PlanRow: View {
             }
             .onTapGesture(perform: onOpen)
             .onLongPressGesture(minimumDuration: 0.45) {
-                guard !block.isDone else { return }
+                guard canHold, !block.isDone else { return }
                 holds += 1
                 onHold()
             }
             .sensoryFeedback(.impact(weight: .medium), trigger: holds)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isButton)
-            .accessibilityAction(named: "タイマーをはじめる") { if !block.isDone { onHold() } }
+            .accessibilityAction(named: "タイマーをはじめる") { if canHold, !block.isDone { onHold() } }
             .accessibilityIdentifier("row-\(block.title)")
             DoneMark(title: block.title, isDone: block.isDone, action: onToggle)
                 .padding(.trailing, 6)
         }
         .background(status == .running ? Palette.runningRow : .clear)
+    }
+
+    /// 終わった予定は一言、途中まで計った予定は使った時間、それ以外は予定の長さ
+    private var detail: String? {
+        if let remark = block.remark { return remark }
+        let actual = block.actualDuration(at: now)
+        if status == .normal || status == .current, actual >= 60 {
+            return block.hasLength ? "\(Fmt.duration(actual)) / \(Fmt.duration(block.plannedDuration))" : Fmt.duration(actual)
+        }
+        return block.hasLength ? Fmt.duration(block.plannedDuration) : nil
     }
 
     private var tag: String? {

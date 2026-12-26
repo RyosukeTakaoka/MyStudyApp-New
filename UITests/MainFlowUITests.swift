@@ -48,7 +48,10 @@ final class MainFlowUITests: XCTestCase {
         start.tap()
         XCTAssertTrue(app.staticTexts["elapsed"].waitForExistence(timeout: 5))
         sleep(3)
-        XCTAssertTrue(app.staticTexts["elapsed"].label.hasPrefix("00:"))
+        // さわると、自分では閉じなくなる
+        app.staticTexts["elapsed"].tap()
+        sleep(3)
+        XCTAssertTrue(app.staticTexts["elapsed"].label.hasPrefix("0:"))
         print("一時停止ボタンの数: \(app.buttons.matching(identifier: "pauseTimer").count)")
         app.buttons.matching(identifier: "pauseTimer").allElementsBoundByIndex.last { $0.isHittable }?.tap()
         XCTAssertTrue(app.buttons["再開"].firstMatch.waitForExistence(timeout: 3))
@@ -69,6 +72,9 @@ final class MainFlowUITests: XCTestCase {
         row.press(forDuration: 0.8)
         XCTAssertTrue(app.staticTexts["elapsed"].waitForExistence(timeout: 5))
         snapshot("held")
+        // さわらなければ、自分で閉じて「今日」にもどる
+        XCTAssertTrue(app.staticTexts["elapsed"].waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["pauseTimer"].waitForExistence(timeout: 3))
     }
 
     func testGuideShowsEveryPageOnce() {
@@ -96,7 +102,8 @@ final class MainFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["startTimer"].waitForExistence(timeout: 10))
         sleep(3)
         app.buttons["startTimer"].tap()
-        sleep(4)
+        sleep(3)
+        app.staticTexts["elapsed"].tap()
         app.buttons["とじる"].tap()
         sleep(1)
         snapshot("todayRunning")
@@ -136,11 +143,118 @@ final class MainFlowUITests: XCTestCase {
         let link = app.buttons["dayReviewLink"]
         XCTAssertTrue(link.waitForExistence(timeout: 10))
         sleep(3)
-        app.swipeUp()
+        for _ in 0..<5 where !link.isHittable { app.swipeUp() }
         link.tap()
         XCTAssertTrue(app.buttons["前の日"].waitForExistence(timeout: 5))
         app.buttons["月"].firstMatch.tap()
         XCTAssertTrue(app.buttons["前の月"].waitForExistence(timeout: 5))
+    }
+
+    /// 円をなぞると時刻が動き、「いまに戻す」で戻る
+    func testScrubbingTheRingMovesTheTime() {
+        let app = launch("review", now: "15:10")
+        let ring = app.descendants(matching: .any)["dayRing"].firstMatch
+        XCTAssertTrue(ring.waitForExistence(timeout: 10))
+        sleep(3)
+        let time = app.staticTexts["ringTime"]
+        for _ in 0..<4 where ring.frame.maxY > app.frame.height - 100 { app.swipeUp(velocity: .slow) }
+        XCTAssertEqual(time.label, "15:10")
+        snapshot("ring")
+        // 3時の向き（6:00）から、右下（9:00）へ
+        let from = ring.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.5))
+        from.press(forDuration: 0.3, thenDragTo: ring.coordinate(withNormalizedOffset: CGVector(dx: 0.78, dy: 0.78)),
+                   withVelocity: .slow, thenHoldForDuration: 0.2)
+        XCTAssertTrue(["8:5", "9:0"].contains { time.label.hasPrefix($0) }, time.label)
+        snapshot("ringScrubbed")
+        app.buttons["ringReset"].tap()
+        XCTAssertEqual(time.label, "15:10")
+    }
+
+    /// 週の棒を押すと、その日の中身が出る
+    func testTappingAWeekBarShowsThatDay() {
+        let app = launch("week")
+        let today = (Calendar.current.component(.weekday, from: Date()) + 5) % 7
+        let bar = app.buttons["weekBar-\(today)"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 10))
+        sleep(3)
+        snapshot("weekTop")
+        bar.tap()
+        let close = app.buttons["中身をとじる"]
+        XCTAssertTrue(close.waitForExistence(timeout: 3))
+        XCTAssertTrue(bar.isSelected)
+        app.swipeUp()
+        sleep(1)
+        snapshot("weekDetail")
+        app.buttons["openDayReview"].tap()
+        XCTAssertTrue(app.staticTexts["ringTime"].waitForExistence(timeout: 5))
+    }
+
+    /// 時刻を決めない「やること」を足して、終わりにする
+    func testAddingATaskWithoutATime() {
+        let app = launch("today")
+        let add = app.buttons["addTask"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        sleep(4)
+        for _ in 0..<6 where !add.isHittable || add.frame.maxY > app.frame.height - 120 { app.swipeUp() }
+        snapshot("tasks")
+        add.tap()
+        let title = app.textFields["planTitle"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        title.tap()
+        title.typeText("math")
+        sleep(1)
+        snapshot("newTask")
+        app.buttons["保存"].tap()
+        let done = app.buttons["done-math"]
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        for _ in 0..<3 where done.frame.maxY > app.frame.height - 120 { app.swipeUp() }
+        done.tap()
+        XCTAssertTrue(done.isSelected)
+        XCTAssertEqual(app.descendants(matching: .any)["endTime"].firstMatch.label, "22:05")
+    }
+
+    /// 自動で付いたラベルを、予定の画面で直す
+    func testChangingALabel() {
+        let app = launch("today")
+        let row = app.descendants(matching: .any)["row-朝の企画書"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        sleep(4)
+        for _ in 0..<4 where !row.isHittable || row.frame.maxY > app.frame.height - 120 { app.swipeUp() }
+        XCTAssertTrue(row.label.contains("仕事"), row.label)
+        row.tap()
+        let picker = app.buttons["labelPicker"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        picker.tap()
+        app.buttons["勉強"].firstMatch.tap()
+        sleep(1)
+        snapshot("editorLabel")
+        app.buttons["保存"].tap()
+        sleep(1)
+        XCTAssertTrue(row.label.contains("勉強"), row.label)
+        snapshot("todayRows")
+    }
+
+    func testBoxesFillWhenTapped() {
+        let app = launch("box")
+        let sentence = app.staticTexts["boxSentence"]
+        XCTAssertTrue(sentence.waitForExistence(timeout: 10))
+        sleep(3)
+        XCTAssertTrue(sentence.label.contains("5 / 10"), sentence.label)
+        app.buttons["box-英単語-5"].tap()
+        XCTAssertTrue(sentence.label.contains("6 / 10"), sentence.label)
+        snapshot("box")
+    }
+
+    /// 「今日」の画面で、前の日と次の日へ動く
+    func testTodayMovesBetweenDays() {
+        let app = launch("today")
+        XCTAssertTrue(app.buttons["次の日"].firstMatch.waitForExistence(timeout: 10))
+        sleep(4)
+        app.buttons["次の日"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["に終わる予定です"].waitForExistence(timeout: 3))
+        snapshot("tomorrow")
+        app.descendants(matching: .any)["todayDate"].firstMatch.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["endTime"].firstMatch.waitForExistence(timeout: 3))
     }
 
     func testAppearanceChangesOnTheSpot() {

@@ -5,13 +5,14 @@ import SwiftUI
 
 enum AppTab: Hashable { case today, calendar, review }
 enum CalendarMode: Hashable { case day, month }
-enum ReviewMode: Hashable { case day, week, month }
+enum ReviewMode: Hashable { case day, week, box, month }
 
 /// アプリ全体の状態。画面はここを通して予定・タイマー・設定を使う。
 @MainActor @Observable
 final class AppModel {
     let settings: AppSettings
     let store: ScheduleStore
+    let labels: LabelBook
     let account: AccountStore
     let connector: ConnectorStore
     @ObservationIgnored let calendar = CalendarReader()
@@ -22,6 +23,10 @@ final class AppModel {
     var calendarMode: CalendarMode = .day
     var selectedDay = Cal.startOfDay(AppClock.now)
     var timerBlock: PlanBlock?
+    /// 始めた直後のタイマーの画面。さわらなければ、少し見せて自分で閉じる。
+    var timerClosesItself = false
+    /// 「今日」の画面で見ている日
+    var todayDay = Cal.startOfDay(AppClock.now)
     var isShowingWrap = false
     var reviewMode: ReviewMode = .day
     var reviewDay = Cal.startOfDay(AppClock.now)
@@ -50,10 +55,12 @@ final class AppModel {
             let suite = "demo"
             UserDefaults().removePersistentDomain(forName: suite)
             settings = AppSettings(defaults: UserDefaults(suiteName: suite)!)
+            labels = LabelBook()
         } else {
             settings = AppSettings(defaults: .standard)
+            labels = LabelBook(defaults: .standard)
         }
-        store = ScheduleStore(inMemory: isDemo)
+        store = ScheduleStore(inMemory: isDemo, labels: labels)
         account = AccountStore(isDemo: isDemo)
         connector = ConnectorStore(isDemo: isDemo)
         #if DEBUG
@@ -66,18 +73,51 @@ final class AppModel {
 
     var todayBlocks: [PlanBlock] { store.blocks(on: AppClock.now) }
 
+    /// 1日の流れを作る予定。時刻のない「やること」と、夜の睡眠は入れない。
+    func flow(on day: Date) -> [PlanBlock] {
+        store.blocks(on: day).timed.filter { !store.isNightSleep($0) }
+    }
+
     func projectedEnd(now: Date = AppClock.now) -> Date? {
-        let busyUntil = activeBlock.map { _ in now.addingTimeInterval(max(0, remaining(at: now))) }
-        return ScheduleEngine.projectedEnd(store.blocks(on: now).map(\.slot), busyUntil: busyUntil, now: now)
+        var slots = flow(on: now).map(\.slot)
+        var busyUntil = activeBlock.map { _ in now.addingTimeInterval(max(0, remaining(at: now))) }
+        if busyUntil == nil, let late = lateStart(now: now), let index = slots.firstIndex(where: { $0.id == late.id }) {
+            // 始まる時刻をすぎても始めていなければ、いまから始めたとして数える
+            busyUntil = now.addingTimeInterval(late.plannedDuration)
+            slots[index].isPending = false
+        }
+        return ScheduleEngine.projectedEnd(slots, busyUntil: busyUntil, now: now)
+    }
+
+    /// いまの時間の、まだ始めていない予定（食事や移動は、始めたものとみなす）
+    private func lateStart(now: Date) -> PlanBlock? {
+        store.focus(flow(on: now)).first { $0.isPending && $0.start <= now && now < $0.end }
+    }
+
+    /// 時間がすぎたのに、やっていない予定の数。終わる時刻には入っていない。
+    func missedCount(now: Date) -> Int {
+        store.focus(flow(on: now)).filter { $0.isPending && $0.end <= now }.count
+    }
+
+    /// 終えたい時刻よりどれだけおそいか（1分より短ければ 0）
+    func lateness(now: Date = AppClock.now) -> TimeInterval {
+        guard let end = projectedEnd(now: now) else { return 0 }
+        let late = end.timeIntervalSince(settings.goal(on: now))
+        return late >= 60 ? late : 0
+    }
+
+    /// その日に「集中した時間」
+    func focusTime(on day: Date, now: Date = AppClock.now) -> TimeInterval {
+        store.focus(store.blocks(on: day)).reduce(0) { $0 + $1.actualDuration(at: now) }
     }
 
     /// いま始めるならこれ、という予定（時間内の予定、なければ次の予定）
     func nextBlock(now: Date = AppClock.now) -> PlanBlock? {
-        store.blocks(on: now).first { $0.isPending && $0.end > now }
+        store.blocks(on: now).timed.first { $0.isPending && $0.end > now }
     }
 
     func canWrap(now: Date = AppClock.now) -> Bool {
-        let blocks = store.blocks(on: now)
+        let blocks = flow(on: now)
         return activeBlock == nil && !blocks.isEmpty && blocks.allSatisfy { $0.isDone || $0.end <= now }
     }
 
@@ -89,11 +129,11 @@ final class AppModel {
 
     /// ずらした日の「終わる時刻」。今日ならタイマーの分もふくめる。
     func endTime(on day: Date) -> Date? {
-        Cal.isSameDay(day, AppClock.now) ? projectedEnd() : store.blocks(on: day).map(\.end).max()
+        Cal.isSameDay(day, AppClock.now) ? projectedEnd() : flow(on: day).map(\.end).max()
     }
 
     func shift(_ block: PlanBlock, by delta: TimeInterval) {
-        let blocks = store.blocks(on: block.day)
+        let blocks = store.blocks(on: block.day).timed
         store.move(ScheduleEngine.shift(block.id, by: delta, in: blocks.map(\.slot)), in: blocks)
         refreshLiveActivity()
     }
@@ -111,9 +151,9 @@ final class AppModel {
 
     func elapsed(at now: Date) -> TimeInterval { activeBlock?.actualDuration(at: now) ?? 0 }
 
-    /// 予定の長さの残り。のびるとマイナスになる。
+    /// 予定の長さの残り。のびるとマイナスになる。長さを決めていない時は 0。
     func remaining(at now: Date) -> TimeInterval {
-        guard let block = activeBlock else { return 0 }
+        guard let block = activeBlock, block.hasLength else { return 0 }
         return block.plannedDuration - block.actualDuration(at: now)
     }
 
@@ -128,7 +168,10 @@ final class AppModel {
     /// 予定の長押し。ほかの予定を計っている時は、うっかり終わらせないように、確かめる画面で止める。
     func startByHolding(_ block: PlanBlock) {
         guard !block.isDone else { return }
-        if activeBlock == nil { startTimer(block) }
+        if activeBlock == nil {
+            startTimer(block)
+            timerClosesItself = true
+        }
         timerBlock = block
     }
 
@@ -159,7 +202,7 @@ final class AppModel {
         let now = AppClock.now
         store.closeSession(on: block, at: now)
         if marksDone { store.markDone(block) }
-        let blocks = store.blocks(on: block.day)
+        let blocks = store.blocks(on: block.day).timed
         // きりのいい時刻になるように5分単位で切り上げる
         let fiveMinutes: TimeInterval = 5 * 60
         let free = Date(timeIntervalSinceReferenceDate:
@@ -194,16 +237,19 @@ final class AppModel {
 
     private func activityState(for block: PlanBlock) -> TimerActivityAttributes.ContentState {
         let now = AppClock.now
-        let left = block.plannedDuration - block.actualDuration(at: now)
+        // 長さを決めていない時は、8時間の予定として数え上げる
+        let length = block.hasLength ? block.plannedDuration : 8 * 3600
+        let left = length - block.actualDuration(at: now)
         let end = now.addingTimeInterval(left)
         let next = nextBlock()
         return .init(
             title: block.title,
-            startsAt: AppClock.real(end.addingTimeInterval(-block.plannedDuration)),
+            startsAt: AppClock.real(end.addingTimeInterval(-length)),
             endsAt: AppClock.real(end),
             pausedRemaining: isPaused ? left : nil,
             nextTitle: next?.title,
-            nextStartsAt: next.map { AppClock.real($0.start) }
+            nextStartsAt: next.map { AppClock.real($0.start) },
+            isOpenEnded: block.hasLength ? nil : true
         )
     }
 
@@ -217,11 +263,24 @@ final class AppModel {
         guard !Cal.isSameDay(block.day, AppClock.now), block.end < AppClock.now else { return }
         if let open = block.sessions.first(where: { $0.end == nil }) {
             let closed = block.sessions.reduce(0) { $0 + ($1.end?.timeIntervalSince($1.start) ?? 0) }
-            store.closeSession(on: block, at: open.start.addingTimeInterval(max(0, block.plannedDuration - closed)))
+            store.closeSession(on: block, at: open.start.addingTimeInterval(max(0, (block.hasLength ? block.plannedDuration : 3600) - closed)))
         }
         store.markDone(block)
         settings.activeBlockID = nil
         LiveActivityService.removeAll()
+    }
+
+    // MARK: 始まる前の知らせ
+
+    /// 今日と明日の、これから始まる予定の5分前に知らせる
+    func refreshReminders() {
+        guard !isDemo else { return }
+        let now = AppClock.now
+        let today = Cal.startOfDay(now)
+        let plans = settings.notificationsOn && settings.remindBeforeOn
+            ? store.blocks(from: today, to: Cal.adding(days: 2, to: today)).timed.filter { $0.isPending && $0.start > now }.prefix(40).map { ($0.id, $0.title, $0.start) }
+            : []
+        NotificationService.replacePlanReminders(plans)
     }
 
     // MARK: 使い方と、朝のまとめ
@@ -289,10 +348,17 @@ final class AppModel {
         guard on else {
             settings.notificationsOn = false
             NotificationService.cancelTimerEnd()
+            refreshReminders()
             return true
         }
         settings.notificationsOn = await NotificationService.requestAccess()
+        refreshReminders()
         return settings.notificationsOn
+    }
+
+    func setRemindBefore(_ on: Bool) {
+        settings.remindBeforeOn = on
+        refreshReminders()
     }
 
     func setLockScreenTimer(_ on: Bool) {
@@ -313,6 +379,7 @@ final class AppModel {
         arrivedPlans = nil
         isShowingGuide = false
         store.deleteEverything()
+        labels.reset()
         account.signOut()
         settings.reset()
         tab = .today
