@@ -10,7 +10,7 @@ struct SignInButtons: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            AppleSignInButton(onFinish: onFinish)
+            if app.account.canUseApple { AppleSignInButton(onFinish: onFinish) }
             if app.account.canUseGoogle {
                 Button(action: signInWithGoogle) {
                     HStack(spacing: 8) {

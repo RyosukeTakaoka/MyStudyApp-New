@@ -1,3 +1,4 @@
+import EventKit
 import SwiftUI
 
 /// ふりかえり。日・週・タスク・月を切りかえる。
@@ -79,6 +80,7 @@ struct DaySummaryView: View {
     var isFull = false
     @Environment(AppModel.self) private var app
     @State private var editor: EditorTarget?
+    @State private var events: [CalendarEvent] = []
 
     var body: some View {
         TimelineView(.everyMinute) { _ in
@@ -96,12 +98,22 @@ struct DaySummaryView: View {
                 LabelTotals(blocks: blocks, now: now)
                 if isFull, !blocks.isEmpty { DayRing(day: day, blocks: blocks) }
                 if !blocks.isEmpty { list(blocks.timed + blocks.tasks) }
+                if isFull { CalendarEventsCard(events: events) }
                 NoteCard(day: day).id(day)
                 if isFull { SessionList(blocks: blocks, now: now) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .sheet(item: $editor) { BlockEditor(target: $0) }
+        .onAppear(perform: readCalendar)
+        .onChange(of: day) { readCalendar() }
+        .onChange(of: app.settings.calendarPlace) { readCalendar() }
+        .onChange(of: app.settings.calendarOn) { readCalendar() }
+        .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged)) { _ in readCalendar() }
+    }
+
+    private func readCalendar() {
+        events = isFull ? app.calendarEvents(from: day, to: Cal.adding(days: 1, to: day)).compactMap { $0.part(on: day) } : []
     }
 
     private func figures(_ blocks: [PlanBlock], stats: PlanStats, now: Date) -> some View {
@@ -154,6 +166,42 @@ struct DaySummaryView: View {
             }
         }
         .card()
+    }
+}
+
+/// iPhoneのカレンダーの予定。設定で「ふりかえりに出す」をえらんだ時だけ、見るだけで出す。
+private struct CalendarEventsCard: View {
+    let events: [CalendarEvent]
+
+    var body: some View {
+        Group {
+            if !events.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("カレンダーの予定").font(.footnote.weight(.semibold)).foregroundStyle(Palette.secondary).padding(.leading, 4)
+                    VStack(spacing: 0) {
+                        ForEach(Array(events.enumerated()), id: \.offset) { index, event in
+                            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                                Text(event.isAllDay ? "終日" : Fmt.range(event.start, event.end))
+                                    .font(.subheadline.monospacedDigit()).foregroundStyle(Palette.secondary)
+                                    .frame(width: 104, alignment: .leading)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(event.title).font(.body)
+                                    if !event.calendar.isEmpty { Text(event.calendar).font(.footnote).foregroundStyle(Palette.secondary) }
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                            .overlay(alignment: .bottom) { if index < events.count - 1 { Palette.line.frame(height: 1).padding(.horizontal, 16) } }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                    .card()
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("calendarEvents")
+            }
+        }
     }
 }
 

@@ -115,8 +115,22 @@ final class MainFlowUITests: XCTestCase {
         sleep(3)
         XCTAssertNotEqual(elapsed.label, first)
         snapshot("guide1")
+        // 「記録して終了」は、つづきから計れる。「完了」は、予定が終わりになる。
         app.buttons["guideStop"].tap()
         XCTAssertTrue(elapsed.waitForNonExistence(timeout: 3))
+        let row = app.descendants(matching: .any)["guidePlan-1"].firstMatch
+        XCTAssertTrue(row.label.contains("を記録"))
+        sleep(1)
+        snapshot("guide1stop")
+        row.press(forDuration: 0.8)
+        XCTAssertTrue(elapsed.waitForExistence(timeout: 3))
+        XCTAssertNotEqual(elapsed.label, "0:00")
+        app.buttons["guideFinish"].tap()
+        XCTAssertTrue(elapsed.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(row.label.contains("で完了"))
+        XCTAssertTrue(app.staticTexts["できました。「今日」の予定でも同じです"].exists)
+        sleep(1)
+        snapshot("guide1done")
 
         app.buttons["guideNext"].tap()
         XCTAssertTrue(app.staticTexts["終わったら丸をタップ"].waitForExistence(timeout: 5))
@@ -153,7 +167,10 @@ final class MainFlowUITests: XCTestCase {
         XCTAssertFalse(app.buttons["pauseTimer"].exists)
         app.buttons["メニュー"].tap()
         app.buttons["使い方"].tap()
-        XCTAssertTrue(app.staticTexts["長押しでタイマー"].waitForExistence(timeout: 5))
+        // 設定やメニューから開くと、何のアプリかの説明から始まる
+        XCTAssertTrue(app.staticTexts["何ができるアプリ？"].waitForExistence(timeout: 5))
+        sleep(1)
+        snapshot("guide0")
         app.buttons["とじる"].firstMatch.tap()
     }
 
@@ -308,7 +325,7 @@ final class MainFlowUITests: XCTestCase {
 
     /// 2本の指で広げても、指の間にある予定が、上や下に流れていかない
     func testPinchingKeepsTheTimeUnderTheFingers() {
-        let app = launch("day", now: "12:30")
+        let app = launch("day", now: "13:20")
         let plan = app.descendants(matching: .any)["plan-資料づくり"].firstMatch
         XCTAssertTrue(plan.waitForExistence(timeout: 10))
         sleep(4)
@@ -398,12 +415,13 @@ final class MainFlowUITests: XCTestCase {
         XCTAssertTrue(row.waitForNonExistence(timeout: 5))
     }
 
-    /// 見本でためして、元の画面にもどる
+    /// 設定から見本でためして、元の画面にもどる
     func testTryingTheSampleWithoutLoggingIn() {
-        let app = launch("login")
+        let app = launch("settings")
         let open = app.buttons["openSample"]
-        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.switches["reducesMotion"].waitForExistence(timeout: 10))
         sleep(3)
+        for _ in 0..<8 where !open.isHittable || open.frame.maxY > app.frame.height - 110 { app.swipeUp() }
         open.tap()
         let close = app.buttons["closeSample"]
         XCTAssertTrue(close.waitForExistence(timeout: 5))
@@ -414,7 +432,7 @@ final class MainFlowUITests: XCTestCase {
         XCTAssertTrue(app.switches["reducesMotion"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["accountLink"].exists)
         close.tap()
-        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
     }
 
     func testSettingsReduceMotionAndPrivacy() {
@@ -431,6 +449,28 @@ final class MainFlowUITests: XCTestCase {
         privacy.tap()
         XCTAssertTrue(app.staticTexts["iPhoneのカレンダー"].waitForExistence(timeout: 5))
         snapshot("privacy")
+    }
+
+    /// カレンダーの予定を「ふりかえりに出す」にすると、日のふりかえりに見るだけで出る
+    func testCalendarCanBeShownInTheReview() {
+        let app = launch("settings")
+        let link = app.buttons["calendarLink"]
+        XCTAssertTrue(link.waitForExistence(timeout: 10))
+        sleep(3)
+        for _ in 0..<6 where !link.isHittable || link.frame.maxY > app.frame.height - 110 { app.swipeUp() }
+        link.tap()
+        let choice = app.buttons["calendarPlace-review"]
+        XCTAssertTrue(choice.waitForExistence(timeout: 3))
+        choice.tap()
+        sleep(1)
+        XCTAssertTrue(choice.isSelected)
+        snapshot("calendarPlace")
+        openTab("ふりかえり", app)
+        let events = app.staticTexts["カレンダーの予定"]
+        for _ in 0..<8 where !events.isHittable { app.swipeUp() }
+        app.swipeUp()
+        XCTAssertTrue(events.exists)
+        snapshot("calendarReview")
     }
 
     /// 「今日」の画面で、前の日と次の日へ動く
@@ -461,8 +501,21 @@ final class MainFlowUITests: XCTestCase {
 
     func testLoginOffersGoogle() {
         let app = launch("login")
-        XCTAssertTrue(app.buttons["signInGoogle"].waitForExistence(timeout: 10))
-        sleep(3)
+        // 3つの場面が1回だけ自動で進み、押すと前の場面にもどれる
+        let card = app.descendants(matching: .any)["welcomeCard"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        snapshot("welcome1")
+        sleep(4)
+        snapshot("welcome2")
+        sleep(6)
+        XCTAssertTrue(card.label.contains("あした"))
+        snapshot("welcome3")
+        app.buttons["welcome-2"].tap()
+        sleep(4)
+        XCTAssertTrue(card.label.contains("30分のびて"))
+        app.buttons["welcomeNext"].tap()
+        XCTAssertTrue(app.buttons["signInGoogle"].waitForExistence(timeout: 5))
+        sleep(1)
         snapshot("login")
     }
 
@@ -485,6 +538,11 @@ final class MainFlowUITests: XCTestCase {
         sleep(5)
         snapshot("onboarding-1")
         next.tap()
+        XCTAssertTrue(app.staticTexts["カレンダーの予定"].waitForExistence(timeout: 3))
+        app.buttons["calendarPlace-plans"].tap()
+        sleep(1)
+        snapshot("onboarding-2")
+        app.buttons["calendarPlace-off"].tap()
         next.tap()
         XCTAssertFalse(next.isEnabled)
         app.buttons["あとでつなぐ"].tap()
@@ -581,7 +639,7 @@ final class MainFlowUITests: XCTestCase {
         link.tap()
         app.buttons["deleteAccount"].tap()
         app.alerts.buttons["削除する"].tap()
-        XCTAssertTrue(app.buttons["ログインしないで使う"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["welcomeNext"].waitForExistence(timeout: 5))
     }
 
     /// タイマーを始めてホームへ出ると、アイランドとロック画面に残り時間が出る
@@ -610,13 +668,13 @@ final class MainFlowUITests: XCTestCase {
         let next = app.buttons["onboardingNext"]
         XCTAssertTrue(next.waitForExistence(timeout: 10))
         sleep(4)
+        snapshot("step1")
         next.tap(); sleep(1); snapshot("step2")
-        next.tap(); sleep(1); snapshot("step3")
+        next.tap()
         app.buttons["Claude"].firstMatch.tap()
+        next.tap(); sleep(1); snapshot("step3")
         next.tap(); sleep(1); snapshot("step4")
         next.tap(); sleep(1); snapshot("step5")
-        next.tap(); sleep(4); snapshot("step6")
-        next.tap(); sleep(1); snapshot("step7")
 
         app = launch("today")
         sleep(4)
@@ -633,19 +691,22 @@ final class MainFlowUITests: XCTestCase {
         app.resetAuthorizationStatus(for: .calendar)
         app.launch()
         let began = Date()
-        let skipLogin = app.buttons["ログインしないで使う"]
-        try XCTSkipUnless(skipLogin.waitForExistence(timeout: 8), "はじめての起動ではない")
-        skipLogin.tap()
+        let begin = app.buttons["welcomeNext"]
+        try XCTSkipUnless(begin.waitForExistence(timeout: 8), "はじめての起動ではない")
+        begin.tap()
+        app.buttons["ログインしないで使う"].tap()
         app.buttons["とばす"].tap()
         let read = app.buttons["iPhoneのカレンダーから読みこむ"]
         XCTAssertTrue(read.waitForExistence(timeout: 5))
         snapshot("empty")
         read.tap()
+        app.buttons["calendarPlace-plans"].tap()
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let allow = springboard.buttons["フルアクセスを許可"].firstMatch
         XCTAssertTrue(allow.waitForExistence(timeout: 5))
         snapshot("permission")
         allow.tap()
+        app.buttons["calendarDone"].tap()
         let end = app.descendants(matching: .any)["endTime"].firstMatch
         XCTAssertTrue(end.waitForExistence(timeout: 5))
         XCTAssertEqual(end.label, "22:05")

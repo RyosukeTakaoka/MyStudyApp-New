@@ -13,8 +13,8 @@ private struct TodayMain: View {
     @State private var isShown = false
     @State private var editor: EditorTarget?
     @State private var isShowingGoal = false
-    @State private var isCalendarDenied = false
-    @Environment(\.openURL) private var openURL
+    @State private var isChoosingPlace = false
+    @State private var isCopied = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 20)) { _ in
@@ -55,12 +55,7 @@ private struct TodayMain: View {
         }
         .sheet(item: $editor) { BlockEditor(target: $0) }
         .sheet(isPresented: $isShowingGoal) { GoalSheet() }
-        .alert("カレンダーを読めませんでした", isPresented: $isCalendarDenied) {
-            Button("設定をひらく") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
-            Button("とじる", role: .cancel) {}
-        } message: {
-            Text("設定アプリの「カレンダー」で、フルアクセスを許可してください。")
-        }
+        .sheet(isPresented: $isChoosingPlace) { CalendarSheet() }
     }
 
     // MARK: 日付のならび
@@ -300,9 +295,19 @@ private struct TodayMain: View {
             }
             if !app.settings.calendarOn {
                 Button("iPhoneのカレンダーから読みこむ", systemImage: "calendar") {
-                    Task { isCalendarDenied = await !app.setCalendar(true) }
+                    isChoosingPlace = true
                 }
                 .buttonStyle(PillButtonStyle())
+            } else if app.settings.calendarPlace == .review {
+                Text("カレンダーの予定は、「ふりかえり」の日に出ています。").font(.footnote).foregroundStyle(Palette.secondary)
+            }
+            if app.connector.account != nil {
+                Button(isCopied ? "コピーしました。AIに貼ってください" : "AIにたのむ文をコピー", systemImage: isCopied ? "checkmark" : "sparkles") {
+                    UIPasteboard.general.string = FirstWords.text(app)
+                    isCopied = true
+                }
+                .buttonStyle(PillButtonStyle(isQuiet: true))
+                .accessibilityIdentifier("copyFirstWords")
             }
             Button("予定を追加", systemImage: "plus") { editor = .new(day: AppClock.now) }
                 .buttonStyle(PillButtonStyle(isQuiet: true))
@@ -420,5 +425,21 @@ private struct NowNextCard: View {
 
     private func following(_ start: Date) -> PlanBlock? {
         blocks.first { $0.isPending && $0.start > start && $0.end > now }
+    }
+}
+
+/// 「今日」から開く、カレンダーの出し方をえらぶ画面
+private struct CalendarSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 16) {
+            ScrollView { CalendarChoicePage().padding(.top, 32).frame(maxWidth: .infinity, alignment: .leading) }
+                .scrollBounceBehavior(.basedOnSize)
+            Button("きめる") { dismiss() }.buttonStyle(PillButtonStyle()).accessibilityIdentifier("calendarDone")
+        }
+        .padding(16)
+        .background(Palette.background)
+        .countsAsOpenSheet()
     }
 }

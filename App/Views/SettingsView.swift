@@ -32,6 +32,12 @@ struct SettingsView: View {
                         .accessibilityIdentifier("reducesMotion")
                     }
                     if app.mode != .sample {
+                        section("カレンダー") {
+                            link("カレンダーの予定", settings.calendarOn ? settings.calendarPlace.label : "読みこまない") {
+                                ScrollView { CalendarChoicePage().frame(maxWidth: 640).padding(16).frame(maxWidth: .infinity) }.background(Palette.background)
+                            }
+                            .accessibilityIdentifier("calendarLink")
+                        }
                         section("使うもの") { FeatureSwitches().card() }
                         section("AI") {
                             AIChoiceList(selection: $settings.aiChoice)

@@ -2,12 +2,15 @@ import SwiftUI
 
 /// 使い方。はじめの設定が終わったあとに1回だけ自動で出し、設定からいつでも見られる。
 struct GuideView: View {
-    enum Page: Int, CaseIterable { case hold, check, move, learn, connect }
+    enum Page: Int, CaseIterable { case about, hold, check, move, learn, connect }
 
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @Environment(\.reducesMotion) private var reduceMotion
-    @State private var page: Page = .hold
+    @State private var page: Page
+
+    /// はじめての人は、最初の画面で同じ説明を見たばかりなので、さわる所から始める
+    init(startsWithAbout: Bool = true) { _page = State(initialValue: startsWithAbout ? .about : .hold) }
 
     var body: some View {
         VStack(spacing: 16) {
@@ -26,6 +29,7 @@ struct GuideView: View {
             }
             .padding(.horizontal, 16)
             TabView(selection: $page) {
+                guidePage(.about, "何ができるアプリ？", "AIが立てた予定を受け取って、実際にかかった時間を計ります。ずれたら、今日が何時に終わるかをすぐに計算しなおします。") { WelcomeStory() }
                 guidePage(.hold, "長押しでタイマー", "「今日」の予定を長押しすると、その予定のタイマーがすぐに始まります。いくつでも同時に動かせます。") { HoldDemo() }
                 guidePage(.check, "終わったら丸をタップ", "右の丸を押すと、予定が終わりになります。") { CheckDemo() }
                 guidePage(.move, "おくれたら、ずらす", "「カレンダー」の日の画面で、予定を少し押さえたまま上下に動かします。うしろの予定と、終わる時刻もいっしょに動きます。") { MoveDemo() }
@@ -109,19 +113,30 @@ private struct TryLine: View {
     }
 }
 
-/// 長押しすると、この画面の中で本当にタイマーが動きだす。記録には残らない。
+/// 長押しすると、この画面の中で本当にタイマーが動きだす。「完了」と「記録して終了」のちがいもためせる。記録には残らない。
 private struct HoldDemo: View {
     private struct Running { let index: Int; let since: Date }
+    private struct Finished { var time: TimeInterval; var isDone: Bool }
     private static let plans = [("9:00", "企画書", 90), ("11:00", "定例ミーティング", 60)].map { (time: $0.0, title: $0.1, minutes: $0.2) }
 
     @Environment(\.reducesMotion) private var reduceMotion
     @State private var running: Running?
-    @State private var hasTried = false
+    @State private var finished: [Int: Finished] = [:]
+    @State private var triedDone = false
+    @State private var triedStop = false
     @State private var holds = 0
+
+    private var hasHeld: Bool { holds > 0 }
+
+    private var advice: String {
+        if running != nil { return "タイマーが動きました。下のどちらかで止めてみてください" }
+        if !hasHeld { return "下の予定を、指で長押ししてみてください" }
+        return triedDone ? "もう1つを長押しして、「記録して終了」もためせます" : "もう一度長押しして、「完了」もためせます"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            TryLine(isDone: hasTried, before: "下の予定を、指で長押ししてみてください", after: "できました。本物の予定でも同じです")
+            TryLine(isDone: triedDone && triedStop && running == nil, before: advice, after: "できました。「今日」の予定でも同じです")
             VStack(spacing: 0) {
                 ForEach(Self.plans.indices, id: \.self) { index in
                     row(index)
@@ -138,20 +153,31 @@ private struct HoldDemo: View {
     private func row(_ index: Int) -> some View {
         let plan = Self.plans[index]
         let isRunning = running?.index == index
+        let result = isRunning ? nil : finished[index]
         return HStack(spacing: 12) {
             Text(plan.time).font(.subheadline.monospacedDigit())
                 .foregroundStyle(isRunning ? Palette.actualText : Palette.secondary)
                 .frame(width: 48, alignment: .leading)
-            Text(plan.title).font(isRunning ? .headline : .body)
+            VStack(alignment: .leading, spacing: 4) {
+                StrikeText(text: plan.title, isStruck: result?.isDone == true).font(isRunning ? .headline : .body)
+                if let result {
+                    Text(result.isDone ? "\(Fmt.elapsed(result.time)) で完了" : "\(Fmt.elapsed(result.time)) を記録。長押しで、つづきから計れます")
+                        .font(.footnote.monospacedDigit()).foregroundStyle(Palette.secondary)
+                        .accessibilityIdentifier("guideResult-\(index)")
+                }
+            }
             Spacer(minLength: 0)
             if isRunning {
                 Text("計っています").font(.footnote.weight(.semibold)).foregroundStyle(Palette.actualText)
+            } else if result?.isDone == true {
+                Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(Palette.actual).accessibilityHidden(true)
             }
         }
         .padding(.horizontal, 16)
+        .padding(.vertical, 8)
         .frame(minHeight: 64)
         .background(isRunning ? Palette.runningRow : .clear)
-        .overlay { if index == 0 { FingerHint(isShown: !hasTried) } }
+        .overlay { if index == 0 { FingerHint(isShown: !hasHeld) } }
         .contentShape(.rect)
         .onLongPressGesture(minimumDuration: 0.45) { start(index) }
         .accessibilityElement(children: .combine)
@@ -162,31 +188,53 @@ private struct HoldDemo: View {
 
     private func timer(_ running: Running) -> some View {
         let plan = Self.plans[running.index]
-        return TimelineView(.periodic(from: running.since, by: 1)) { _ in
-            let elapsed = Date.now.timeIntervalSince(running.since)
-            VStack(alignment: .leading, spacing: 8) {
-                Text(plan.title).font(.headline)
-                Text(Fmt.elapsed(elapsed)).font(.system(size: 44, weight: .bold).monospacedDigit())
-                    .accessibilityIdentifier("guideElapsed")
-                ProgressView(value: min(elapsed, Double(plan.minutes * 60)), total: Double(plan.minutes * 60)).tint(Palette.actual)
-                HStack {
-                    Text("予定 \(Fmt.duration(minutes: plan.minutes))").font(.footnote).foregroundStyle(Palette.secondary)
-                    Spacer()
-                    Button("とめる") { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { self.running = nil } }
-                        .font(.subheadline.weight(.semibold)).frame(minWidth: 44, minHeight: 44)
-                        .accessibilityIdentifier("guideStop")
+        return VStack(alignment: .leading, spacing: 12) {
+            TimelineView(.periodic(from: running.since, by: 1)) { _ in
+                let elapsed = Date.now.timeIntervalSince(running.since)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text(plan.title).font(.headline)
+                        Spacer()
+                        Text("予定 \(Fmt.duration(minutes: plan.minutes))").font(.footnote).foregroundStyle(Palette.secondary)
+                    }
+                    Text(Fmt.elapsed(elapsed)).font(.system(size: 44, weight: .bold).monospacedDigit())
+                        .accessibilityIdentifier("guideElapsed")
+                    ProgressView(value: min(elapsed, Double(plan.minutes * 60)), total: Double(plan.minutes * 60)).tint(Palette.actual)
                 }
             }
+            HStack(spacing: 8) {
+                Button("完了", systemImage: "checkmark") { finish(running, isDone: true) }
+                    .accessibilityIdentifier("guideFinish")
+                Button("記録して終了", systemImage: "stop.fill") { finish(running, isDone: false) }
+                    .accessibilityIdentifier("guideStop")
+            }
+            .buttonStyle(PillButtonStyle(isQuiet: true))
+            FinishExplanation()
         }
         .padding(16)
         .card(24)
     }
 
     private func start(_ index: Int) {
+        // 動いている間にもう1つを長押しした時は、前の分を記録してから切りかえる
+        if let running {
+            guard running.index != index else { return }
+            finished[running.index] = Finished(time: Date.now.timeIntervalSince(running.since), isDone: false)
+        }
         holds += 1
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) {
-            hasTried = true
-            running = Running(index: index, since: .now)
+            // 記録して終了した予定は、つづきから
+            let before = finished[index].map { $0.isDone ? 0 : $0.time } ?? 0
+            finished[index] = nil
+            running = Running(index: index, since: .now.addingTimeInterval(-before))
+        }
+    }
+
+    private func finish(_ running: Running, isDone: Bool) {
+        if isDone { triedDone = true } else { triedStop = true }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+            finished[running.index] = Finished(time: Date.now.timeIntervalSince(running.since), isDone: isDone)
+            self.running = nil
         }
     }
 }
@@ -215,12 +263,6 @@ private struct CheckDemo: View {
             .padding(.leading, 16)
             .padding(.trailing, 6)
             .frame(minHeight: 72)
-            .card(24)
-            VStack(alignment: .leading, spacing: 8) {
-                Text("タイマーの終わり方は2つあります").font(.subheadline.weight(.semibold))
-                FinishExplanation()
-            }
-            .padding(16)
             .card(24)
         }
     }
@@ -402,25 +444,18 @@ private struct ConnectGuide: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("iPhoneのカレンダー").font(.headline)
                 Text("予定を読みこむだけで、カレンダーの中身は書きかえません。").font(.subheadline).foregroundStyle(Palette.secondary)
-                if app.settings.calendarOn {
-                    Label("つながっています", systemImage: "checkmark.circle.fill")
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.actualText)
-                } else {
-                    Button("カレンダーとつなぐ") { Task { isDenied = await !app.setCalendar(true) } }
-                        .buttonStyle(PillButtonStyle(isQuiet: true))
-                        .accessibilityIdentifier("guideCalendar")
-                }
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .card()
+            CalendarChoiceList()
             VStack(alignment: .leading, spacing: 12) {
                 Text("Googleカレンダーなど").font(.headline)
                 Text("先にiPhoneのカレンダーへ入れると、ここにも出ます。").font(.subheadline).foregroundStyle(Palette.secondary)
                 NumberedStep(1, "iPhoneの「設定」をひらく")
                 NumberedStep(2, "「アプリ」→「カレンダー」→「カレンダーアカウント」")
                 NumberedStep(3, "「アカウントを追加」で「Google」をえらんでログイン")
-                NumberedStep(4, "この画面の「カレンダーとつなぐ」を押す")
+                NumberedStep(4, "この画面で、出す場所をえらぶ")
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)

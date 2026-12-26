@@ -256,6 +256,33 @@ final class SyncAndRepeatTests: XCTestCase {
         XCTAssertEqual(yesterday.first?["actual_minutes"] as? Int, 97)
     }
 
+    /// 「ふりかえりに出す」にすると、今日の予定からは外れて、見るだけになる
+    func testCalendarCanBeShownOnlyInTheReview() throws {
+        let app = AppModel(mode: .sample)
+        let today = Cal.startOfDay(AppClock.now), tomorrow = Cal.adding(days: 1, to: today)
+        app.settings.calendarOn = true
+        XCTAssertTrue(app.calendarEvents(from: today, to: tomorrow).isEmpty)
+        app.setCalendarPlace(.review)
+        XCTAssertEqual(app.calendarEvents(from: today, to: tomorrow).map(\.title), ["家族で買い物", "歯医者"])
+        let days = try XCTUnwrap(AISnapshot.make(app)["days"] as? [String: [String: Any]])
+        let events = try XCTUnwrap(days[Cal.key(today)]?["calendar_events"] as? [[String: Any]])
+        XCTAssertEqual(events.last?["start"] as? String, "14:40")
+        app.settings.calendarOn = false
+        XCTAssertTrue(app.calendarEvents(from: today, to: tomorrow).isEmpty)
+    }
+
+    /// 日をまたぐ予定は、その日にかかっている分だけになる
+    func testCalendarEventIsCutToTheDay() throws {
+        let day = Cal.startOfDay(AppClock.now), next = Cal.adding(days: 1, to: day), after = Cal.adding(days: 2, to: day)
+        let trip = CalendarEvent(id: "t", title: "旅行", start: Cal.time(600, on: day), end: Cal.time(1020, on: after), isAllDay: false, calendar: "")
+        XCTAssertEqual(trip.part(on: day)?.end, next)
+        XCTAssertEqual(trip.part(on: day)?.isAllDay, false)
+        XCTAssertEqual(trip.part(on: next)?.isAllDay, true)
+        XCTAssertEqual(trip.part(on: after)?.start, after)
+        XCTAssertNil(trip.part(on: Cal.adding(days: 3, to: day)))
+        XCTAssertNil(trip.part(on: Cal.adding(days: -1, to: day)))
+    }
+
     // MARK: 本物のサーバー
 
     /// TEST_RUNNER_SYNC_TOKEN に、テスト用アカウントの鍵を入れた時だけ動く。

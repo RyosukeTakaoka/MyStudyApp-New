@@ -33,6 +33,8 @@ final class AccountStore {
     var isGoogle: Bool { server?.provider == .google }
     var methodLabel: String { isGoogle ? "Google" : "Apple" }
     var canUseGoogle: Bool { ready?.contains(.google) == true }
+    /// サーバーでまだオンになっていない時は、押しても失敗するボタンを出さない。電波がなくて分からない時は出す。
+    var canUseApple: Bool { ready?.contains(.apple) != false }
 
     func checkProviders() async {
         guard !isDemo, let found = await api.providers() else { return }
