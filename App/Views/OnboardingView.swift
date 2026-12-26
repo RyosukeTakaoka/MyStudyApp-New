@@ -46,6 +46,7 @@ struct OnboardingView: View {
     @State private var path: [Step] = []
     /// 「設定が終わりました」から直しに来た時は、つぎへで終わりのページに帰る
     @State private var isFixing = false
+    @State private var didCopyWords = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -64,7 +65,7 @@ struct OnboardingView: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(Step.allCases.count)つのうち\(step.rawValue + 1)つめ")
                 Spacer()
-                Button("とばす", action: skip).font(.subheadline).frame(minWidth: 44, minHeight: 44)
+                Button("スキップ", action: skip).font(.subheadline).frame(minWidth: 44, minHeight: 44)
                     .opacity(step == .done ? 0 : 1).disabled(step == .done).accessibilityHidden(step == .done)
             }
             ScrollView {
@@ -76,7 +77,7 @@ struct OnboardingView: View {
                 if step == .done { finish() } else { go(next) }
             }
             .buttonStyle(PillButtonStyle())
-            .disabled(step == .chooseAI && app.settings.aiChoice == nil)
+            .disabled(isWaiting)
             .accessibilityIdentifier("onboardingNext")
         }
         .frame(maxWidth: 520)
@@ -99,7 +100,7 @@ struct OnboardingView: View {
         case .connect:
             PageLayout(title: "AIとつなぐ", text: "あなた専用のURLを作って、\(aiName)に貼ります。あとから設定でもできます。") { ConnectorCard() }
         case .firstWords:
-            PageLayout(title: "最初のひとこと", text: "つないだあとは、\(aiName)にこんなふうに頼みます。") { FirstWords() }
+            PageLayout(title: "最初のひとこと", text: "つないだあとは、\(aiName)にこんなふうに頼みます。") { FirstWords { didCopyWords = true } }
         case .switches:
             PageLayout(title: "使うものだけオン", text: "あとからいつでも変えられます。") { FeatureSwitches().card() }
         case .done:
@@ -115,12 +116,21 @@ struct OnboardingView: View {
         }
     }
 
+    /// することがあるページは、終わるまで「つぎへ」を押せない。先に進みたい人には「スキップ」がある。
+    private var isWaiting: Bool {
+        switch step {
+        case .chooseAI: app.settings.aiChoice == nil
+        case .connect: app.connector.account == nil
+        case .firstWords: !didCopyWords
+        default: false
+        }
+    }
+
     private var next: Step {
-        // AIを使わない人と、まだURLを作っていない人には、その先のAIのページはいらない
+        // AIを使わない人には、その先のAIのページはいらない
         switch step {
         case .chooseAI where app.settings.aiChoice == .later: isFixing ? .done : .switches
         case .chooseAI: .connect
-        case .connect where app.connector.account == nil: isFixing ? .done : .switches
         case .connect: .firstWords
         case .goal where !isFixing: .calendar
         case .calendar where !isFixing: .chooseAI
@@ -208,6 +218,7 @@ struct PageLayout<Content: View>: View {
 }
 
 struct FirstWords: View {
+    var onCopy: () -> Void = {}
     @Environment(AppModel.self) private var app
     @State private var isCopied = false
 
@@ -227,6 +238,7 @@ struct FirstWords: View {
             Button(isCopied ? "コピーしました" : "この文をコピー", systemImage: isCopied ? "checkmark" : "doc.on.doc") {
                 UIPasteboard.general.string = words
                 isCopied = true
+                onCopy()
             }
             .buttonStyle(PillButtonStyle(isQuiet: true))
         }

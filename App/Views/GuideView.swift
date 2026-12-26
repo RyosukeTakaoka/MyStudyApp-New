@@ -14,7 +14,7 @@ struct GuideView: View {
     @State private var tried: Set<Page> = []
     private var isFirstTime: Bool { pages.first != .about }
     private var index: Int { pages.firstIndex(of: page) ?? 0 }
-    /// はじめての時は、ためし終わるまで「つぎへ」を押せない。先に進みたい人には「とばす」がある。
+    /// はじめての時は、ためし終わるまで「つぎへ」を押せない。先に進みたい人には「スキップ」がある。
     private var isWaiting: Bool { isFirstTime && !tried.contains(page) }
 
     /// はじめての人は、説明と「つなぐ」を見たばかりなので、さわってためすページだけにする
@@ -41,7 +41,7 @@ struct GuideView: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(pages.count)つのうち\(index + 1)つめ")
                 Spacer()
-                Button(isFirstTime ? "とばす" : "とじる") { if isFirstTime { goNext() } else { dismiss() } }.font(.subheadline).frame(minWidth: 44, minHeight: 44)
+                Button(isFirstTime ? "スキップ" : "とじる") { if isFirstTime { goNext() } else { dismiss() } }.font(.subheadline).frame(minWidth: 44, minHeight: 44)
             }
             .padding(.horizontal, 16)
             if isFirstTime {

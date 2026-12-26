@@ -550,7 +550,7 @@ final class MainFlowUITests: XCTestCase {
     func testOnboardingWithoutAISkipsTheConnectionPages() {
         let app = launch("onboarding")
         let next = app.buttons["onboardingNext"]
-        let skip = app.buttons["とばす"]
+        let skip = app.buttons["スキップ"]
         XCTAssertTrue(next.waitForExistence(timeout: 10))
         sleep(5)
         snapshot("onboarding-1")
@@ -584,7 +584,7 @@ final class MainFlowUITests: XCTestCase {
 
     /// はじめの設定と使い方を、1ページずつ全部とばす
     private func skipSetup(_ app: XCUIApplication) {
-        let skip = app.buttons["とばす"]
+        let skip = app.buttons["スキップ"]
         while !app.staticTexts["設定が終わりました"].exists { skip.tap(); usleep(500_000) }
         app.buttons["onboardingNext"].tap()
         _ = app.staticTexts["長押しでタイマー"].waitForExistence(timeout: 8)
@@ -713,8 +713,11 @@ final class MainFlowUITests: XCTestCase {
         next.tap()
         app.buttons["Claude"].firstMatch.tap()
         next.tap(); sleep(1); snapshot("step3")
+        XCTAssertFalse(next.isEnabled)
         app.buttons["createConnector"].tap(); sleep(1)
         next.tap(); sleep(1); snapshot("step4")
+        XCTAssertFalse(next.isEnabled)
+        app.buttons["この文をコピー"].tap()
         next.tap(); sleep(1); snapshot("step5")
         next.tap(); sleep(1); snapshot("step6")
 
