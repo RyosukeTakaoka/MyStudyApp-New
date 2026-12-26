@@ -38,18 +38,22 @@ struct AppleSignInButton: View {
 // MARK: - 9 チュートリアル（7画面）
 
 struct OnboardingView: View {
-    enum Step: Int, CaseIterable { case goal, calendar, chooseAI, connect, firstWords, switches }
+    enum Step: Int, CaseIterable { case goal, calendar, chooseAI, connect, firstWords, switches, done }
 
     @Environment(AppModel.self) private var app
     @State private var step: Step = .goal
+    /// 通ったページ。とばした時も、もどるで元のページへ帰れるようにする
+    @State private var path: [Step] = []
+    /// 「設定が終わりました」から直しに来た時は、つぎへで終わりのページに帰る
+    @State private var isFixing = false
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                if step == .goal {
+                if path.isEmpty {
                     Color.clear.frame(width: 44, height: 44)
                 } else {
-                    IconButton(symbol: "chevron.left", label: "もどる") { step = previous }
+                    IconButton(symbol: "chevron.left", label: "もどる") { goBack() }
                 }
                 Spacer()
                 HStack(spacing: 6) {
@@ -60,14 +64,16 @@ struct OnboardingView: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(Step.allCases.count)つのうち\(step.rawValue + 1)つめ")
                 Spacer()
-                Button("とばす") { app.settings.didSeeGuide = true; finish() }.font(.subheadline).frame(minWidth: 44, minHeight: 44)
+                Button("とばす", action: skip).font(.subheadline).frame(minWidth: 44, minHeight: 44)
+                    .opacity(step == .done ? 0 : 1).disabled(step == .done).accessibilityHidden(step == .done)
             }
             ScrollView {
                 page.padding(.vertical, 24).frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollBounceBehavior(.basedOnSize)
-            Button(step == .switches ? "はじめる" : "つぎへ") {
-                if step == .switches { finish() } else { step = next }
+            .id(step)
+            Button(step == .done ? "使い方をためす" : isFixing ? "きめる" : "つぎへ") {
+                if step == .done { finish() } else { go(next) }
             }
             .buttonStyle(PillButtonStyle())
             .disabled(step == .chooseAI && app.settings.aiChoice == nil)
@@ -96,6 +102,8 @@ struct OnboardingView: View {
             PageLayout(title: "最初のひとこと", text: "つないだあとは、\(aiName)にこんなふうに頼みます。") { FirstWords() }
         case .switches:
             PageLayout(title: "使うものだけオン", text: "あとからいつでも変えられます。") { FeatureSwitches().card() }
+        case .done:
+            PageLayout(title: "設定が終わりました", text: "直したい所は、押すともどれます。あとから「設定」でも変えられます。") { SetupSummary { fix($0) } }
         }
     }
 
@@ -107,22 +115,79 @@ struct OnboardingView: View {
         }
     }
 
-    /// 「あとでつなぐ」を選んだ人は 4〜5 をとばす
-    private var skipsConnection: Bool { app.settings.aiChoice == .later }
-
     private var next: Step {
-        if step == .chooseAI, skipsConnection { return .switches }
-        return Step(rawValue: step.rawValue + 1) ?? .switches
+        // AIを使わない人と、まだURLを作っていない人には、その先のAIのページはいらない
+        switch step {
+        case .chooseAI where app.settings.aiChoice == .later: isFixing ? .done : .switches
+        case .chooseAI: .connect
+        case .connect where app.connector.account == nil: isFixing ? .done : .switches
+        case .connect: .firstWords
+        case .goal where !isFixing: .calendar
+        case .calendar where !isFixing: .chooseAI
+        case .firstWords where !isFixing: .switches
+        default: .done
+        }
     }
 
-    private var previous: Step {
-        if step == .switches, skipsConnection { return .chooseAI }
-        return Step(rawValue: step.rawValue - 1) ?? .goal
+    /// このページだけをとばす
+    private func skip() {
+        switch step {
+        case .chooseAI:
+            app.settings.aiChoice = .later
+            go(next)
+        case .connect:
+            go(isFixing ? .done : .switches)
+        default:
+            go(next)
+        }
+    }
+
+    private func go(_ new: Step) {
+        path.append(step)
+        step = new
+        if new == .done { isFixing = false }
+    }
+
+    private func goBack() {
+        guard let last = path.popLast() else { return }
+        step = last
+        if last == .done { isFixing = false }
+    }
+
+    private func fix(_ target: Step) {
+        go(target)
+        isFixing = true
     }
 
     private func finish() {
         // しくみを見たあとの「今日」では、開いた時の動きをもう一度最初から見せる
         app.settings.didOnboard = true
+    }
+}
+
+/// えらんだことのまとめ。押すと、そのページにもどって直せる。
+private struct SetupSummary: View {
+    let onFix: (OnboardingView.Step) -> Void
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let settings = app.settings
+        VStack(alignment: .leading, spacing: 24) {
+            SettingsGroup {
+                row("moon.fill", .navy, "1日を終えたい時刻", Fmt.time(settings.goal(on: AppClock.now)), .goal)
+                row("calendar", .red, "カレンダー", settings.calendarSummary, .calendar)
+                row("sparkles", .purple, "AI", app.aiSummary, .chooseAI)
+                row("bell.fill", .brown, "通知", settings.notificationsOn ? "オン" : "オフ", .switches)
+            }
+            Label("つぎは、長押しでタイマーを動かす練習です。1分ほどで終わります。", systemImage: "hand.tap")
+                .font(.subheadline).foregroundStyle(Palette.secondary)
+        }
+    }
+
+    private func row(_ symbol: String, _ tint: LabelTint, _ title: String, _ value: String, _ step: OnboardingView.Step) -> some View {
+        Button { onFix(step) } label: { SettingsRow(symbol: symbol, tint: tint, title: title, value: value) }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("summary-\(title)")
     }
 }
 

@@ -156,11 +156,6 @@ final class MainFlowUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["guideResult"].firstMatch.waitForExistence(timeout: 5))
         sleep(1)
         snapshot("guide4b")
-
-        app.buttons["guideNext"].tap()
-        XCTAssertTrue(app.staticTexts["予定をつなぐ"].waitForExistence(timeout: 5))
-        sleep(1)
-        snapshot("guide5")
         app.buttons["guideNext"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["endTime"].firstMatch.waitForExistence(timeout: 5))
         // 見本のタイマーは、本物の記録に残らない
@@ -171,7 +166,13 @@ final class MainFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["何ができるアプリ？"].waitForExistence(timeout: 5))
         sleep(1)
         snapshot("guide0")
-        app.buttons["とじる"].firstMatch.tap()
+        // 説明の3つの場面のあと、4ページをすぎると「予定をつなぐ」
+        for _ in 0..<7 { app.buttons["guideNext"].tap(); usleep(700_000) }
+        XCTAssertTrue(app.staticTexts["予定をつなぐ"].waitForExistence(timeout: 5))
+        sleep(1)
+        snapshot("guide5")
+        app.buttons["guideNext"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["endTime"].firstMatch.waitForExistence(timeout: 5))
     }
 
     /// 記録して終了は、時間だけ残して、予定は終わりにしない
@@ -501,19 +502,23 @@ final class MainFlowUITests: XCTestCase {
 
     func testLoginOffersGoogle() {
         let app = launch("login")
-        // 3つの場面が1回だけ自動で進み、押すと前の場面にもどれる
+        // つぎへ で3つの場面を見て、押すと前の場面にもどれる
         let card = app.descendants(matching: .any)["welcomeCard"].firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 10))
+        sleep(3)
         snapshot("welcome1")
-        sleep(4)
+        let next = app.buttons["welcomeNext"]
+        next.tap()
+        sleep(1)
         snapshot("welcome2")
-        sleep(6)
-        XCTAssertTrue(card.label.contains("あした"))
-        snapshot("welcome3")
-        app.buttons["welcome-2"].tap()
-        sleep(4)
         XCTAssertTrue(card.label.contains("30分のびて"))
-        app.buttons["welcomeNext"].tap()
+        next.tap()
+        sleep(1)
+        snapshot("welcome3")
+        XCTAssertTrue(card.label.contains("あした"))
+        app.buttons["welcome-1"].tap()
+        XCTAssertTrue(card.label.contains("14時から"))
+        for _ in 0..<3 { next.tap(); usleep(700_000) }
         XCTAssertTrue(app.buttons["signInGoogle"].waitForExistence(timeout: 5))
         sleep(1)
         snapshot("login")
@@ -531,25 +536,49 @@ final class MainFlowUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["plan-資料づくり"].firstMatch.waitForExistence(timeout: 5))
     }
 
+    /// とばすは1ページずつ。AIをとばすと、AIの先のページは出ない。
     func testOnboardingWithoutAISkipsTheConnectionPages() {
         let app = launch("onboarding")
         let next = app.buttons["onboardingNext"]
+        let skip = app.buttons["とばす"]
         XCTAssertTrue(next.waitForExistence(timeout: 10))
         sleep(5)
         snapshot("onboarding-1")
-        next.tap()
+        skip.tap()
         XCTAssertTrue(app.staticTexts["カレンダーの予定"].waitForExistence(timeout: 3))
         app.buttons["calendarPlace-plans"].tap()
         sleep(1)
         snapshot("onboarding-2")
-        app.buttons["calendarPlace-off"].tap()
         next.tap()
+        XCTAssertTrue(app.staticTexts["ふだん使うAI"].waitForExistence(timeout: 3))
         XCTAssertFalse(next.isEnabled)
-        app.buttons["あとでつなぐ"].tap()
-        next.tap()
+        skip.tap()
         XCTAssertTrue(app.staticTexts["使うものだけオン"].waitForExistence(timeout: 3))
+        skip.tap()
+        XCTAssertTrue(app.staticTexts["設定が終わりました"].waitForExistence(timeout: 3))
+        sleep(1)
+        snapshot("onboarding-done")
+        // まとめから直して、まとめにもどる
+        app.buttons["summary-カレンダー"].tap()
+        XCTAssertTrue(app.staticTexts["カレンダーの予定"].waitForExistence(timeout: 3))
+        app.buttons["calendarPlace-review"].tap()
         next.tap()
+        XCTAssertTrue(app.buttons["summary-カレンダー"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["summary-カレンダー"].label.contains("ふりかえり"))
+        next.tap()
+        // 使い方も、1ページずつとばせる
+        XCTAssertTrue(app.staticTexts["長押しでタイマー"].waitForExistence(timeout: 8))
+        for _ in 0..<4 { skip.tap(); usleep(700_000) }
         XCTAssertTrue(app.staticTexts["今日の予定はまだありません"].waitForExistence(timeout: 5))
+    }
+
+    /// はじめの設定と使い方を、1ページずつ全部とばす
+    private func skipSetup(_ app: XCUIApplication) {
+        let skip = app.buttons["とばす"]
+        while !app.staticTexts["設定が終わりました"].exists { skip.tap(); usleep(500_000) }
+        app.buttons["onboardingNext"].tap()
+        _ = app.staticTexts["長押しでタイマー"].waitForExistence(timeout: 8)
+        for _ in 0..<4 { skip.tap(); usleep(700_000) }
     }
 
     func testConnectorURLIsMadeCopiedAndReplaced() {
@@ -584,10 +613,11 @@ final class MainFlowUITests: XCTestCase {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["LIVE_CONNECTOR"] == "1")
         let app = XCUIApplication()
         app.launch()
-        let skipLogin = app.buttons["ログインしないで使う"]
-        XCTAssertTrue(skipLogin.waitForExistence(timeout: 15), "はじめての状態で動かしてください")
+        let begin = app.buttons["welcomeNext"]
+        XCTAssertTrue(begin.waitForExistence(timeout: 15), "はじめての状態で動かしてください")
         sleep(3)
-        skipLogin.tap()
+        for _ in 0..<3 { begin.tap(); usleep(700_000) }
+        app.buttons["ログインしないで使う"].tap()
         let next = app.buttons["onboardingNext"]
         XCTAssertTrue(next.waitForExistence(timeout: 10))
         next.tap()
@@ -598,7 +628,7 @@ final class MainFlowUITests: XCTestCase {
         let url = app.staticTexts["connectorURL"]
         XCTAssertTrue(url.waitForExistence(timeout: 20))
         let address = try XCTUnwrap(URL(string: url.label))
-        app.buttons["とばす"].tap()
+        skipSetup(app)
         XCTAssertTrue(app.staticTexts["今日の予定はまだありません"].waitForExistence(timeout: 5))
         XCUIDevice.shared.press(.home)
 
@@ -625,7 +655,7 @@ final class MainFlowUITests: XCTestCase {
         account.tap()
         app.buttons["deleteAccount"].tap()
         app.alerts.buttons["削除する"].tap()
-        XCTAssertTrue(skipLogin.waitForExistence(timeout: 15))
+        XCTAssertTrue(begin.waitForExistence(timeout: 15))
     }
 
     func testDeletingTheAccountReturnsToTheFirstScreen() {
@@ -673,12 +703,18 @@ final class MainFlowUITests: XCTestCase {
         next.tap()
         app.buttons["Claude"].firstMatch.tap()
         next.tap(); sleep(1); snapshot("step3")
+        app.buttons["createConnector"].tap(); sleep(1)
         next.tap(); sleep(1); snapshot("step4")
         next.tap(); sleep(1); snapshot("step5")
+        next.tap(); sleep(1); snapshot("step6")
 
         app = launch("today")
         sleep(4)
         openTab("設定", app); sleep(1); snapshot("settings")
+        for (id, name) in [("goalLink", "setGoal"), ("aiLink", "setAI"), ("noticeLink", "setNotice")] {
+            app.buttons[id].tap(); sleep(1); snapshot(name)
+            app.navigationBars.buttons.firstMatch.tap(); sleep(1)
+        }
         app = launch("day", now: "12:30")
         sleep(4)
         app.descendants(matching: .any)["plan-資料づくり"].firstMatch.tap(); sleep(1); snapshot("editor")
@@ -693,9 +729,9 @@ final class MainFlowUITests: XCTestCase {
         let began = Date()
         let begin = app.buttons["welcomeNext"]
         try XCTSkipUnless(begin.waitForExistence(timeout: 8), "はじめての起動ではない")
-        begin.tap()
+        for _ in 0..<3 { begin.tap(); usleep(700_000) }
         app.buttons["ログインしないで使う"].tap()
-        app.buttons["とばす"].tap()
+        skipSetup(app)
         let read = app.buttons["iPhoneのカレンダーから読みこむ"]
         XCTAssertTrue(read.waitForExistence(timeout: 5))
         snapshot("empty")

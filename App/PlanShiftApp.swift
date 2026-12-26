@@ -128,7 +128,7 @@ struct MainTabs: View {
         .overlay(alignment: .bottom) { ArrivedBanner() }
         .fullScreenCover(item: $app.timerBlock) { TimerScreen(block: $0) }
         .fullScreenCover(isPresented: $app.isShowingWrap) { WrapView() }
-        .fullScreenCover(isPresented: $app.isShowingGuide) { GuideView(startsWithAbout: app.settings.didSeeGuide) }
+        .fullScreenCover(isPresented: $app.isShowingGuide) { GuideView(isFirstTime: !app.settings.didSeeGuide) }
         .sheet(item: $app.summary, onDismiss: { app.tab = .today }) { SummarySheet(target: $0) }
         .task(id: app.isReadyForWelcome) {
             // 前の画面が閉じきってから出す

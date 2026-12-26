@@ -8,9 +8,16 @@ struct GuideView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.reducesMotion) private var reduceMotion
     @State private var page: Page
+    @State private var pages: [Page]
+    @State private var aboutScene: WelcomeStory.Scene = .plan
+    private var isFirstTime: Bool { pages.first != .about }
 
-    /// はじめての人は、最初の画面で同じ説明を見たばかりなので、さわる所から始める
-    init(startsWithAbout: Bool = true) { _page = State(initialValue: startsWithAbout ? .about : .hold) }
+    /// はじめての人は、説明と「つなぐ」を見たばかりなので、さわってためすページだけにする
+    init(isFirstTime: Bool = false) {
+        let pages: [Page] = isFirstTime ? [.hold, .check, .move, .learn] : Page.allCases
+        _pages = State(initialValue: pages)
+        _page = State(initialValue: pages[0])
+    }
 
     var body: some View {
         VStack(spacing: 16) {
@@ -18,28 +25,26 @@ struct GuideView: View {
                 Color.clear.frame(width: 44, height: 44)
                 Spacer()
                 HStack(spacing: 6) {
-                    ForEach(Page.allCases, id: \.self) {
+                    ForEach(pages, id: \.self) {
                         Circle().fill($0 == page ? Palette.actual : Palette.line).frame(width: 8, height: 8)
                     }
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(Page.allCases.count)つのうち\(page.rawValue + 1)つめ")
+                .accessibilityLabel("\(pages.count)つのうち\((pages.firstIndex(of: page) ?? 0) + 1)つめ")
                 Spacer()
-                Button("とじる") { dismiss() }.font(.subheadline).frame(minWidth: 44, minHeight: 44)
+                Button(isFirstTime ? "とばす" : "とじる") { if isFirstTime { goNext() } else { dismiss() } }.font(.subheadline).frame(minWidth: 44, minHeight: 44)
             }
             .padding(.horizontal, 16)
             TabView(selection: $page) {
-                guidePage(.about, "何ができるアプリ？", "AIが立てた予定を受け取って、実際にかかった時間を計ります。ずれたら、今日が何時に終わるかをすぐに計算しなおします。") { WelcomeStory() }
+                if !isFirstTime { guidePage(.about, "何ができるアプリ？", "AIが立てた予定を受け取って、実際にかかった時間を計ります。ずれたら、今日が何時に終わるかをすぐに計算しなおします。") { WelcomeStory(scene: $aboutScene) } }
                 guidePage(.hold, "長押しでタイマー", "「今日」の予定を長押しすると、その予定のタイマーがすぐに始まります。いくつでも同時に動かせます。") { HoldDemo() }
                 guidePage(.check, "終わったら丸をタップ", "右の丸を押すと、予定が終わりになります。") { CheckDemo() }
                 guidePage(.move, "おくれたら、ずらす", "「カレンダー」の日の画面で、予定を少し押さえたまま上下に動かします。うしろの予定と、終わる時刻もいっしょに動きます。") { MoveDemo() }
                 guidePage(.learn, "AIが実績を読んで、つぎに生かす", "予定だけでなく、実際にかかった時間もAIが読めます。のびやすい予定を見つけて、つぎの計画を直してもらえます。") { LearnDemo() }
-                guidePage(.connect, "予定をつなぐ", "ほかのアプリの予定を、ここに読みこめます。") { ConnectGuide() }
+                if !isFirstTime { guidePage(.connect, "予定をつなぐ", "ほかのアプリの予定を、ここに読みこめます。") { ConnectGuide() } }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            Button(page == .connect ? "はじめる" : "つぎへ") {
-                if let next = Page(rawValue: page.rawValue + 1) { withAnimation(reduceMotion ? nil : .default) { page = next } } else { dismiss() }
-            }
+            Button(page == pages.last ? (isFirstTime ? "今日をひらく" : "とじる") : "つぎへ", action: goNext)
             .buttonStyle(PillButtonStyle())
             .padding(.horizontal, 16)
             .accessibilityIdentifier("guideNext")
@@ -49,6 +54,16 @@ struct GuideView: View {
         .frame(maxWidth: .infinity)
         .background(Palette.background)
         .onAppear { app.settings.didSeeGuide = true }
+    }
+
+    private func goNext() {
+        if page == .about, let scene = WelcomeStory.Scene(rawValue: aboutScene.rawValue + 1) {
+            aboutScene = scene
+        } else if let index = pages.firstIndex(of: page), index + 1 < pages.count {
+            withAnimation(reduceMotion ? nil : .default) { page = pages[index + 1] }
+        } else {
+            dismiss()
+        }
     }
 
     private func guidePage(_ page: Page, _ title: String, _ text: String, @ViewBuilder content: () -> some View) -> some View {

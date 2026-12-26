@@ -154,7 +154,7 @@ enum CalendarPlace: String, CaseIterable, Identifiable {
     case plans, review
     var id: String { rawValue }
     var label: String { self == .plans ? "今日の予定に入れる" : "ふりかえりに出す" }
-    var detail: String { self == .plans ? "終わる時刻の計算に入れます。タイマーでも計れます" : "見るだけです。終わる時刻の計算には入れません" }
+    var detail: String { self == .plans ? "ほかの予定といっしょに並び、終わる時刻に入ります。タイマーでも計れます" : "1日のおわりに見るだけです。終わる時刻は変わりません" }
 }
 
 /// 「ふりかえり」に見るだけで出す、カレンダーの予定

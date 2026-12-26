@@ -35,6 +35,7 @@ final class AccountStore {
     var canUseGoogle: Bool { ready?.contains(.google) == true }
     /// サーバーでまだオンになっていない時は、押しても失敗するボタンを出さない。電波がなくて分からない時は出す。
     var canUseApple: Bool { ready?.contains(.apple) != false }
+    var canSignIn: Bool { canUseApple || canUseGoogle }
 
     func checkProviders() async {
         guard !isDemo, let found = await api.providers() else { return }

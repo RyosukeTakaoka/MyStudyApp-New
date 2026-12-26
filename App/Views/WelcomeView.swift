@@ -28,6 +28,7 @@ struct WelcomeView: View {
 /// 1画面め：何ができるアプリかを、3つの場面で見せる
 private struct AboutPage: View {
     let onNext: () -> Void
+    @State private var scene: WelcomeStory.Scene = .plan
 
     var body: some View {
         VStack(spacing: 12) {
@@ -44,14 +45,17 @@ private struct AboutPage: View {
                         Text("予定はふだん使っているAIが立てて、このアプリが時間を計ります。ずれたら、終わる時刻をすぐに計算しなおします。")
                             .font(.subheadline).foregroundStyle(Palette.secondary)
                     }
-                    WelcomeStory()
+                    WelcomeStory(scene: $scene)
                 }
                 .padding(.top, 24)
                 .padding(.bottom, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollBounceBehavior(.basedOnSize)
-            Button("はじめる", action: onNext)
+            // 3つの場面を見おわるまでは、つぎの場面へ
+            Button("つぎへ") {
+                if let next = WelcomeStory.Scene(rawValue: scene.rawValue + 1) { scene = next } else { onNext() }
+            }
                 .buttonStyle(PillButtonStyle())
                 .accessibilityIdentifier("welcomeNext")
         }
@@ -81,12 +85,16 @@ private struct LoginPage: View {
                 SignInButtons { succeeded in
                     if succeeded { app.settings.didPassLogin = true } else { isFailed = true }
                 }
-                Button("ログインしないで使う") { app.settings.didPassLogin = true }
-                    .font(.subheadline)
-                    .foregroundStyle(Palette.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .contentShape(.rect)
-                Text("ログインすると、iPhoneとiPadで同じ予定とタイマーを使えます。あとからでもできます。")
+                if app.account.canSignIn {
+                    Button("ログインしないで使う") { app.settings.didPassLogin = true }
+                        .font(.subheadline)
+                        .foregroundStyle(Palette.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(.rect)
+                } else {
+                    Button("ログインしないで使う") { app.settings.didPassLogin = true }.buttonStyle(PillButtonStyle())
+                }
+                Text(app.account.canSignIn ? "ログインすると、iPhoneとiPadで同じ予定とタイマーを使えます。あとからでもできます。" : "ログインは準備中です。今は、この端末だけで使えます。")
                     .font(.footnote).foregroundStyle(Palette.secondary).multilineTextAlignment(.center)
             }
         }
@@ -98,9 +106,9 @@ private struct LoginPage: View {
     }
 }
 
-/// 予定が届く → 30分のびて終わる時刻が変わる → あしたの予定が直る。1回だけ自動で進み、押すとその場面を見られる。
+/// 予定が届く → 30分のびて終わる時刻が変わる → あしたの予定が直る。
 struct WelcomeStory: View {
-    private enum Scene: Int, CaseIterable {
+    enum Scene: Int, CaseIterable {
         case plan, measure, learn
 
         var caption: String {
@@ -124,9 +132,8 @@ struct WelcomeStory: View {
 
     @Environment(AppModel.self) private var app
     @Environment(\.reducesMotion) private var reduceMotion
-    @State private var scene: Scene = .plan
+    @Binding var scene: Scene
     @State private var hasArrived = false
-    @State private var hasTouched = false
 
     private var rows: [Row] {
         let (work, meeting, study) = (LabelTint.purple.color, LabelTint.teal.color, LabelTint.blue.color)
@@ -151,10 +158,7 @@ struct WelcomeStory: View {
             card
             VStack(spacing: 0) {
                 ForEach(Scene.allCases, id: \.self) { item in
-                    Button {
-                        hasTouched = true
-                        show(item)
-                    } label: {
+                    Button { scene = item } label: {
                         HStack(spacing: 12) {
                             Text("\(item.rawValue + 1)")
                                 .font(.footnote.bold().monospacedDigit())
@@ -184,16 +188,8 @@ struct WelcomeStory: View {
             }
             guard (try? await Task.sleep(for: .seconds(0.4))) != nil else { return }
             hasArrived = true
-            // 1回だけ進む。押した人の場面は、勝手に変えない。
-            for next in [Scene.measure, .learn] {
-                guard (try? await Task.sleep(for: .seconds(2.8))) != nil, !hasTouched else { return }
-                show(next)
-            }
         }
-    }
-
-    private func show(_ next: Scene) {
-        withAnimation(reduceMotion ? nil : .spring(response: 0.6, dampingFraction: 0.8)) { scene = next }
+        .animation(reduceMotion ? nil : .spring(response: 0.6, dampingFraction: 0.8), value: scene)
     }
 
     private var card: some View {
