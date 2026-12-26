@@ -10,7 +10,12 @@ struct GuideView: View {
     @State private var page: Page
     @State private var pages: [Page]
     @State private var aboutScene: WelcomeStory.Scene = .plan
+    /// ためし終わったページ
+    @State private var tried: Set<Page> = []
     private var isFirstTime: Bool { pages.first != .about }
+    private var index: Int { pages.firstIndex(of: page) ?? 0 }
+    /// はじめての時は、ためし終わるまで「つぎへ」を押せない。先に進みたい人には「とばす」がある。
+    private var isWaiting: Bool { isFirstTime && !tried.contains(page) }
 
     /// はじめての人は、説明と「つなぐ」を見たばかりなので、さわってためすページだけにする
     init(isFirstTime: Bool = false) {
@@ -22,7 +27,11 @@ struct GuideView: View {
     var body: some View {
         VStack(spacing: 16) {
             HStack {
-                Color.clear.frame(width: 44, height: 44)
+                if isFirstTime, index > 0 {
+                    IconButton(symbol: "chevron.left", label: "もどる") { page = pages[index - 1] }
+                } else {
+                    Color.clear.frame(width: 44, height: 44)
+                }
                 Spacer()
                 HStack(spacing: 6) {
                     ForEach(pages, id: \.self) {
@@ -30,22 +39,23 @@ struct GuideView: View {
                     }
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(pages.count)つのうち\((pages.firstIndex(of: page) ?? 0) + 1)つめ")
+                .accessibilityLabel("\(pages.count)つのうち\(index + 1)つめ")
                 Spacer()
                 Button(isFirstTime ? "とばす" : "とじる") { if isFirstTime { goNext() } else { dismiss() } }.font(.subheadline).frame(minWidth: 44, minHeight: 44)
             }
             .padding(.horizontal, 16)
-            TabView(selection: $page) {
-                if !isFirstTime { guidePage(.about, "何ができるアプリ？", "AIが立てた予定を受け取って、実際にかかった時間を計ります。ずれたら、今日が何時に終わるかをすぐに計算しなおします。") { WelcomeStory(scene: $aboutScene) } }
-                guidePage(.hold, "長押しでタイマー", "「今日」の予定を長押しすると、その予定のタイマーがすぐに始まります。いくつでも同時に動かせます。") { HoldDemo() }
-                guidePage(.check, "終わったら丸をタップ", "右の丸を押すと、予定が終わりになります。") { CheckDemo() }
-                guidePage(.move, "おくれたら、ずらす", "「カレンダー」の日の画面で、予定を少し押さえたまま上下に動かします。うしろの予定と、終わる時刻もいっしょに動きます。") { MoveDemo() }
-                guidePage(.learn, "AIが実績を読んで、つぎに生かす", "予定だけでなく、実際にかかった時間もAIが読めます。のびやすい予定を見つけて、つぎの計画を直してもらえます。") { LearnDemo() }
-                if !isFirstTime { guidePage(.connect, "予定をつなぐ", "ほかのアプリの予定を、ここに読みこめます。") { ConnectGuide() } }
+            if isFirstTime {
+                // 指で横に送って、練習を通りすぎないようにする
+                content(page).id(page).transition(.opacity)
+            } else {
+                TabView(selection: $page) {
+                    ForEach(pages, id: \.self) { content($0).tag($0) }
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
             Button(page == pages.last ? (isFirstTime ? "今日をひらく" : "とじる") : "つぎへ", action: goNext)
             .buttonStyle(PillButtonStyle())
+            .disabled(isWaiting)
             .padding(.horizontal, 16)
             .accessibilityIdentifier("guideNext")
         }
@@ -59,14 +69,32 @@ struct GuideView: View {
     private func goNext() {
         if page == .about, let scene = WelcomeStory.Scene(rawValue: aboutScene.rawValue + 1) {
             aboutScene = scene
-        } else if let index = pages.firstIndex(of: page), index + 1 < pages.count {
+        } else if index + 1 < pages.count {
             withAnimation(reduceMotion ? nil : .default) { page = pages[index + 1] }
         } else {
             dismiss()
         }
     }
 
-    private func guidePage(_ page: Page, _ title: String, _ text: String, @ViewBuilder content: () -> some View) -> some View {
+    @ViewBuilder
+    private func content(_ page: Page) -> some View {
+        switch page {
+        case .about:
+            guidePage("何ができるアプリ？", "AIが立てた予定を受け取って、実際にかかった時間を計ります。ずれたら、今日が何時に終わるかをすぐに計算しなおします。") { WelcomeStory(scene: $aboutScene) }
+        case .hold:
+            guidePage("長押しでタイマー", "「今日」の予定を長押しすると、その予定のタイマーがすぐに始まります。") { HoldDemo { tried.insert(.hold) } }
+        case .check:
+            guidePage("終わったら丸をタップ", "右の丸を押すと、予定が終わりになります。") { CheckDemo { tried.insert(.check) } }
+        case .move:
+            guidePage("おくれたら、ずらす", "「カレンダー」の日の画面で、予定を少し押さえたまま上下に動かします。うしろの予定と、終わる時刻もいっしょに動きます。") { MoveDemo { tried.insert(.move) } }
+        case .learn:
+            guidePage("AIが実績を読んで、つぎに生かす", "予定だけでなく、実際にかかった時間もAIが読めます。のびやすい予定を見つけて、つぎの計画を直してもらえます。") { LearnDemo { tried.insert(.learn) } }
+        case .connect:
+            guidePage("予定をつなぐ", "ほかのアプリの予定を、ここに読みこめます。") { ConnectGuide() }
+        }
+    }
+
+    private func guidePage(_ title: String, _ text: String, @ViewBuilder content: () -> some View) -> some View {
         ScrollView {
             PageLayout(title: title, text: text, content: content)
                 .padding(.horizontal, 16)
@@ -74,7 +102,6 @@ struct GuideView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .tag(page)
     }
 }
 
@@ -128,46 +155,74 @@ private struct TryLine: View {
     }
 }
 
-/// 長押しすると、この画面の中で本当にタイマーが動きだす。「完了」と「記録して終了」のちがいもためせる。記録には残らない。
+/// この画面の中で本当にタイマーを動かして、1つずつ順番に練習する。記録には残らない。
 private struct HoldDemo: View {
-    private struct Running { let index: Int; let since: Date }
+    /// 長押し → 記録して終了 → もう一度長押し → 完了 → 2つ同時に動かす
+    private enum Lesson { case hold, stop, again, finish, both, done }
     private struct Finished { var time: TimeInterval; var isDone: Bool }
-    private static let plans = [("9:00", "企画書", 90), ("11:00", "定例ミーティング", 60)].map { (time: $0.0, title: $0.1, minutes: $0.2) }
+    private static let plans = [("9:00", "企画書", 90), ("11:00", "定例ミーティング", 60), ("14:00", "英語の勉強", 60)].map { (time: $0.0, title: $0.1, minutes: $0.2) }
 
+    let onDone: () -> Void
     @Environment(\.reducesMotion) private var reduceMotion
-    @State private var running: Running?
+    @State private var lesson: Lesson = .hold
+    /// 動いているタイマーと、始めた時刻
+    @State private var running: [Int: Date] = [:]
     @State private var finished: [Int: Finished] = [:]
-    @State private var triedDone = false
-    @State private var triedStop = false
     @State private var holds = 0
 
-    private var hasHeld: Bool { holds > 0 }
-
-    private var advice: String {
-        if running != nil { return "タイマーが動きました。下のどちらかで止めてみてください" }
-        if !hasHeld { return "下の予定を、指で長押ししてみてください" }
-        return triedDone ? "もう1つを長押しして、「記録して終了」もためせます" : "もう一度長押しして、「完了」もためせます"
+    private var advice: (step: Int, text: String) {
+        switch lesson {
+        case .hold: (1, "「企画書」を、指で長押ししてください")
+        case .stop: (2, "動きました。つづきをあとでする時は「記録して終了」です。押してください")
+        case .again: (3, "時間が残りました。もう一度長押しすると、つづきから計れます")
+        case .finish: (3, "予定が終わった時は「完了」です。押してください")
+        case .both: (4, running.isEmpty ? "さいごに、のこりの2つを順番に長押ししてください" : "動かしたまま、もう1つも長押ししてください")
+        case .done: (4, "できました。タイマーは、いくつでも同時に動かせます")
+        }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            TryLine(isDone: triedDone && triedStop && running == nil, before: advice, after: "できました。「今日」の予定でも同じです")
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(lesson == .done ? "\(Image(systemName: "checkmark"))" : "\(advice.step)/4")
+                    .font(.footnote.bold().monospacedDigit()).foregroundStyle(.white)
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(Palette.actual, in: .capsule)
+                Text(advice.text).font(.subheadline.weight(.semibold))
+                    .foregroundStyle(lesson == .done ? Palette.actualText : Color.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("holdAdvice")
             VStack(spacing: 0) {
                 ForEach(Self.plans.indices, id: \.self) { index in
                     row(index)
-                    if index == 0 { Palette.line.frame(height: 1) }
+                    if index < Self.plans.count - 1 { Palette.line.frame(height: 1) }
                 }
             }
-            .card(24)
+            .background(Palette.card)
             .clipShape(.rect(cornerRadius: 24))
-            if let running { timer(running).transition(.opacity) }
+            if lesson == .both || lesson == .done {
+                HStack(spacing: 12) {
+                    ForEach(running.keys.sorted(), id: \.self) { small($0) }
+                }
+            } else if let index = running.keys.first {
+                timer(index).transition(.opacity)
+            }
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: holds)
+        .sensoryFeedback(.success, trigger: lesson) { $1 == .done }
+    }
+
+    /// いま長押しできる予定
+    private func canHold(_ index: Int) -> Bool {
+        guard running[index] == nil, finished[index]?.isDone != true else { return false }
+        return lesson == .hold ? index == 0 : lesson == .again ? finished[index] != nil : lesson == .both
     }
 
     private func row(_ index: Int) -> some View {
         let plan = Self.plans[index]
-        let isRunning = running?.index == index
+        let isRunning = running[index] != nil
         let result = isRunning ? nil : finished[index]
         return HStack(spacing: 12) {
             Text(plan.time).font(.subheadline.monospacedDigit())
@@ -176,9 +231,8 @@ private struct HoldDemo: View {
             VStack(alignment: .leading, spacing: 4) {
                 StrikeText(text: plan.title, isStruck: result?.isDone == true).font(isRunning ? .headline : .body)
                 if let result {
-                    Text(result.isDone ? "\(Fmt.elapsed(result.time)) で完了" : "\(Fmt.elapsed(result.time)) を記録。長押しで、つづきから計れます")
+                    Text("\(Fmt.elapsed(result.time)) \(result.isDone ? "で完了" : "を記録")")
                         .font(.footnote.monospacedDigit()).foregroundStyle(Palette.secondary)
-                        .accessibilityIdentifier("guideResult-\(index)")
                 }
             }
             Spacer(minLength: 0)
@@ -190,9 +244,9 @@ private struct HoldDemo: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-        .frame(minHeight: 64)
+        .frame(minHeight: 60)
         .background(isRunning ? Palette.runningRow : .clear)
-        .overlay { if index == 0 { FingerHint(isShown: !hasHeld) } }
+        .overlay(alignment: .trailing) { FingerHint(isShown: canHold(index)).padding(.trailing, 32) }
         .contentShape(.rect)
         .onLongPressGesture(minimumDuration: 0.45) { start(index) }
         .accessibilityElement(children: .combine)
@@ -201,60 +255,80 @@ private struct HoldDemo: View {
         .accessibilityIdentifier("guidePlan-\(index)")
     }
 
-    private func timer(_ running: Running) -> some View {
-        let plan = Self.plans[running.index]
+    private func timer(_ index: Int) -> some View {
+        let plan = Self.plans[index]
         return VStack(alignment: .leading, spacing: 12) {
-            TimelineView(.periodic(from: running.since, by: 1)) { _ in
-                let elapsed = Date.now.timeIntervalSince(running.since)
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text(plan.title).font(.headline)
-                        Spacer()
-                        Text("予定 \(Fmt.duration(minutes: plan.minutes))").font(.footnote).foregroundStyle(Palette.secondary)
-                    }
-                    Text(Fmt.elapsed(elapsed)).font(.system(size: 44, weight: .bold).monospacedDigit())
-                        .accessibilityIdentifier("guideElapsed")
-                    ProgressView(value: min(elapsed, Double(plan.minutes * 60)), total: Double(plan.minutes * 60)).tint(Palette.actual)
-                }
+            HStack {
+                Text(plan.title).font(.headline)
+                Spacer()
+                Text("予定 \(Fmt.duration(minutes: plan.minutes))").font(.footnote).foregroundStyle(Palette.secondary)
             }
+            elapsed(index, size: 44)
+            // いま押すボタンだけを青くして、もう1つは押せなくする
             HStack(spacing: 8) {
-                Button("完了", systemImage: "checkmark") { finish(running, isDone: true) }
+                Button("完了", systemImage: "checkmark") { finish(index, isDone: true) }
+                    .buttonStyle(PillButtonStyle(isQuiet: lesson != .finish))
+                    .disabled(lesson != .finish)
                     .accessibilityIdentifier("guideFinish")
-                Button("記録して終了", systemImage: "stop.fill") { finish(running, isDone: false) }
+                Button("記録して終了", systemImage: "stop.fill") { finish(index, isDone: false) }
+                    .buttonStyle(PillButtonStyle(isQuiet: lesson != .stop))
+                    .disabled(lesson != .stop)
                     .accessibilityIdentifier("guideStop")
             }
-            .buttonStyle(PillButtonStyle(isQuiet: true))
-            FinishExplanation()
         }
         .padding(16)
         .card(24)
     }
 
-    private func start(_ index: Int) {
-        // 動いている間にもう1つを長押しした時は、前の分を記録してから切りかえる
-        if let running {
-            guard running.index != index else { return }
-            finished[running.index] = Finished(time: Date.now.timeIntervalSince(running.since), isDone: false)
+    /// 2つならべる時の、小さいタイマー
+    private func small(_ index: Int) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(Self.plans[index].title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            elapsed(index, size: 32)
         }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card(24)
+    }
+
+    private func elapsed(_ index: Int, size: CGFloat) -> some View {
+        let since = running[index] ?? .now
+        return TimelineView(.periodic(from: since, by: 1)) { _ in
+            Text(Fmt.elapsed(Date.now.timeIntervalSince(since))).font(.system(size: size, weight: .bold).monospacedDigit())
+        }
+        .accessibilityIdentifier("guideElapsed-\(index)")
+    }
+
+    private func start(_ index: Int) {
+        guard canHold(index) else { return }
         holds += 1
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) {
             // 記録して終了した予定は、つづきから
-            let before = finished[index].map { $0.isDone ? 0 : $0.time } ?? 0
+            running[index] = Date.now.addingTimeInterval(-(finished[index]?.time ?? 0))
             finished[index] = nil
-            running = Running(index: index, since: .now.addingTimeInterval(-before))
+            switch lesson {
+            case .hold: lesson = .stop
+            case .again: lesson = .finish
+            case .both where running.count == 2:
+                lesson = .done
+                onDone()
+            default: break
+            }
         }
     }
 
-    private func finish(_ running: Running, isDone: Bool) {
-        if isDone { triedDone = true } else { triedStop = true }
+    private func finish(_ index: Int, isDone: Bool) {
+        guard let since = running[index] else { return }
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
-            finished[running.index] = Finished(time: Date.now.timeIntervalSince(running.since), isDone: isDone)
-            self.running = nil
+            finished[index] = Finished(time: Date.now.timeIntervalSince(since), isDone: isDone)
+            running[index] = nil
+            lesson = isDone ? .both : .again
         }
     }
 }
 
 private struct CheckDemo: View {
+    let onDone: () -> Void
     @State private var isDone = false
     @State private var hasTried = false
 
@@ -272,6 +346,7 @@ private struct CheckDemo: View {
                 DoneMark(title: "見本", isDone: isDone) {
                     isDone.toggle()
                     hasTried = true
+                    onDone()
                 }
                 .overlay { FingerHint(isShown: !hasTried) }
             }
@@ -286,6 +361,7 @@ private struct CheckDemo: View {
 private struct MoveDemo: View {
     /// 1時間を60ptで描く
     private static let limit: CGFloat = 60
+    let onDone: () -> Void
     @Environment(\.reducesMotion) private var reduceMotion
     @State private var offset: CGFloat = 0
     /// 動かし始めた時の位置
@@ -335,6 +411,7 @@ private struct MoveDemo: View {
             .padding(16)
             .card(24)
             .sensoryFeedback(.selection, trigger: offset)
+            .onChange(of: hasTried) { onDone() }
         }
     }
 
@@ -353,6 +430,7 @@ private struct MoveDemo: View {
 
 /// AIにたのむと、きのうの実績に合わせて、あしたの予定が変わる。中身はすべて見本。
 private struct LearnDemo: View {
+    let onDone: () -> Void
     @Environment(\.reducesMotion) private var reduceMotion
     /// 0：まだ　1：たのんだ　2：返事が来た
     @State private var step = 0
@@ -380,7 +458,7 @@ private struct LearnDemo: View {
                     result.transition(.opacity)
                 }
             }
-            Text("使うには、\(app.mode == .sample ? "設定" : "つぎのページ")でAIとつないで、「AIが予定と記録を読めるようにする」をオンにします。オンにするまで、AIには見えません。")
+            Text("使うには、設定でAIとつないで、「AIが予定と記録を読めるようにする」をオンにします。オンにするまで、AIには見えません。")
                 .font(.footnote).foregroundStyle(Palette.secondary)
         }
         .sensoryFeedback(.success, trigger: step) { $1 == 2 }
@@ -391,6 +469,7 @@ private struct LearnDemo: View {
         Task {
             try? await Task.sleep(for: .seconds(0.8))
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) { step = 2 }
+            onDone()
         }
     }
 

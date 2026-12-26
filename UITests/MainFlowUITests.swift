@@ -108,17 +108,21 @@ final class MainFlowUITests: XCTestCase {
         let app = launch("guide")
         XCTAssertTrue(app.staticTexts["長押しでタイマー"].waitForExistence(timeout: 12))
         sleep(2)
-        app.descendants(matching: .any)["guidePlan-1"].firstMatch.press(forDuration: 0.8)
-        let elapsed = app.staticTexts["guideElapsed"]
+        // ためし終わるまで「つぎへ」は押せない。長押し → 記録して終了 → 長押し → 完了 → 2つ同時、の順。
+        let next = app.buttons["guideNext"]
+        let row = app.descendants(matching: .any)["guidePlan-0"].firstMatch
+        let elapsed = app.staticTexts["guideElapsed-0"]
+        XCTAssertFalse(next.isEnabled)
+        snapshot("guide1")
+        row.press(forDuration: 0.8)
         XCTAssertTrue(elapsed.waitForExistence(timeout: 3))
         let first = elapsed.label
         sleep(3)
         XCTAssertNotEqual(elapsed.label, first)
-        snapshot("guide1")
-        // 「記録して終了」は、つづきから計れる。「完了」は、予定が終わりになる。
+        XCTAssertFalse(app.buttons["guideFinish"].isEnabled)
+        snapshot("guide1run")
         app.buttons["guideStop"].tap()
         XCTAssertTrue(elapsed.waitForNonExistence(timeout: 3))
-        let row = app.descendants(matching: .any)["guidePlan-1"].firstMatch
         XCTAssertTrue(row.label.contains("を記録"))
         sleep(1)
         snapshot("guide1stop")
@@ -128,13 +132,21 @@ final class MainFlowUITests: XCTestCase {
         app.buttons["guideFinish"].tap()
         XCTAssertTrue(elapsed.waitForNonExistence(timeout: 3))
         XCTAssertTrue(row.label.contains("で完了"))
-        XCTAssertTrue(app.staticTexts["できました。「今日」の予定でも同じです"].exists)
+        XCTAssertFalse(next.isEnabled)
+        app.descendants(matching: .any)["guidePlan-1"].firstMatch.press(forDuration: 0.8)
+        XCTAssertTrue(app.staticTexts["guideElapsed-1"].waitForExistence(timeout: 3))
+        XCTAssertFalse(next.isEnabled)
+        app.descendants(matching: .any)["guidePlan-2"].firstMatch.press(forDuration: 0.8)
+        XCTAssertTrue(app.staticTexts["guideElapsed-2"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["guideElapsed-1"].exists)
+        XCTAssertTrue(next.isEnabled)
         sleep(1)
         snapshot("guide1done")
 
         app.buttons["guideNext"].tap()
         XCTAssertTrue(app.staticTexts["終わったら丸をタップ"].waitForExistence(timeout: 5))
         sleep(1)
+        XCTAssertFalse(next.isEnabled)
         app.buttons["done-見本"].tap()
         sleep(1)
         XCTAssertTrue(app.buttons["done-見本"].isSelected)
