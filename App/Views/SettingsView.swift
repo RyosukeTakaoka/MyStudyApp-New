@@ -47,7 +47,7 @@ struct SettingsView: View {
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("accountLink")
                     }
-                    Text("予定と記録は、このiPhoneの中だけに保存されます。\nバージョン \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
+                    Text("予定と記録は、このiPhoneの中に保存されます。AIから届く予定だけは、アプリが受け取るまでサーバーに置かれます。\nバージョン \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
                         .font(.footnote).foregroundStyle(Palette.secondary)
                 }
                 .padding(16)
@@ -90,7 +90,7 @@ struct AccountView: View {
                 }
                 VStack(alignment: .leading, spacing: 12) {
                     Text("アカウントとデータの削除").font(.headline)
-                    Text("予定、実際の記録、設定、ログイン情報をすべて消します。元にはもどせません。iPhoneのカレンダーの予定は消えません。")
+                    Text("予定、実際の記録、設定、ログイン情報、AIとつなぐURLをすべて消します。元にはもどせません。iPhoneのカレンダーの予定は消えません。")
                         .font(.subheadline).foregroundStyle(Palette.secondary)
                     if app.account.isSignedIn, !app.account.isGoogle {
                         Text("Appleとのつながりは、設定アプリの 自分の名前 →「Appleでサインイン」からも解除できます。")

@@ -208,10 +208,10 @@ private struct ConnectGuide: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Googleカレンダーなど").font(.headline)
                 Text("先にiPhoneのカレンダーへ入れると、ここにも出ます。").font(.subheadline).foregroundStyle(Palette.secondary)
-                step(1, "iPhoneの「設定」をひらく")
-                step(2, "「アプリ」→「カレンダー」→「カレンダーアカウント」")
-                step(3, "「アカウントを追加」で「Google」をえらんでログイン")
-                step(4, "この画面の「カレンダーとつなぐ」を押す")
+                NumberedStep(1, "iPhoneの「設定」をひらく")
+                NumberedStep(2, "「アプリ」→「カレンダー」→「カレンダーアカウント」")
+                NumberedStep(3, "「アカウントを追加」で「Google」をえらんでログイン")
+                NumberedStep(4, "この画面の「カレンダーとつなぐ」を押す")
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -227,15 +227,5 @@ private struct ConnectGuide: View {
         } message: {
             Text("設定アプリで許可すると使えます。")
         }
-    }
-
-    private func step(_ number: Int, _ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text("\(number)").font(.footnote.bold().monospacedDigit())
-                .frame(width: 24, height: 24)
-                .background(Palette.fill, in: .circle)
-            Text(text).font(.subheadline)
-        }
-        .accessibilityElement(children: .combine)
     }
 }

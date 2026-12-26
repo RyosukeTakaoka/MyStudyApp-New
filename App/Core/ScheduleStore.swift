@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import SwiftData
 
-/// 外から入ってくる予定の形。iPhoneのカレンダーも、あとで足すAI（MCP）も、これにそろえて渡す。
+/// 外から入ってくる予定の形。iPhoneのカレンダーは、これにそろえて渡す。
 struct IncomingPlan {
     var externalID: String
     var title: String
@@ -164,6 +164,33 @@ final class ScheduleStore {
         }
         for block in byID.values where isUntouched(block) { context.delete(block) }
         save()
+    }
+
+    /// AIから届いた予定を入れて、新しく入った数を返す。同じものが2回届いても、1回しか入れない。
+    /// 立て直しの時は、その日のAIの予定のうち、まだ始めていない・直していない・時間が過ぎていないものと入れかえる。
+    @discardableResult
+    func receive(_ deliveries: [PlanDelivery], now: Date) -> Int {
+        let raw = PlanSource.ai.rawValue
+        var added = 0
+        for delivery in deliveries {
+            let existing = (try? context.fetch(FetchDescriptor<PlanBlock>(predicate: #Predicate { $0.sourceRaw == raw }))) ?? []
+            let known = Set(existing.compactMap(\.externalID))
+            let prefix = delivery.id + "#"
+            if delivery.replacesDays {
+                let days = Set(delivery.plans.map { Cal.startOfDay($0.start) })
+                for block in existing where days.contains(block.day) && block.end > now && isUntouched(block)
+                    && block.externalID?.hasPrefix(prefix) != true {
+                    context.delete(block)
+                }
+            }
+            for (index, plan) in delivery.plans.enumerated() where !known.contains(prefix + "\(index)") {
+                context.insert(PlanBlock(title: plan.title, start: plan.start, end: plan.end,
+                                         day: Cal.startOfDay(plan.start), source: .ai, externalID: prefix + "\(index)"))
+                added += 1
+            }
+        }
+        save()
+        return added
     }
 
     func deleteEverything() {

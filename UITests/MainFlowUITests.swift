@@ -193,6 +193,83 @@ final class MainFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["今日の予定はまだありません"].waitForExistence(timeout: 5))
     }
 
+    func testConnectorURLIsMadeCopiedAndReplaced() {
+        let app = launch("onboarding")
+        let next = app.buttons["onboardingNext"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        sleep(5)
+        next.tap()
+        next.tap()
+        app.buttons["Claude"].tap()
+        next.tap()
+        XCTAssertTrue(app.buttons["createConnector"].waitForExistence(timeout: 3))
+        snapshot("connector-empty")
+        app.buttons["createConnector"].tap()
+        let url = app.staticTexts["connectorURL"]
+        XCTAssertTrue(url.waitForExistence(timeout: 3))
+        let first = url.label
+        app.buttons["copyConnector"].tap()
+        XCTAssertTrue(app.buttons["コピーしました"].waitForExistence(timeout: 3))
+        sleep(1)
+        snapshot("connector-ready")
+        app.buttons["connectorMenu"].tap()
+        app.buttons["URLを作り直す"].tap()
+        app.alerts.buttons["作り直す"].tap()
+        XCTAssertTrue(app.buttons["URLをコピー"].waitForExistence(timeout: 3))
+        XCTAssertNotEqual(url.label, first)
+    }
+
+    /// 見本ではない本物のアプリで、AI役が送った予定が画面に出るまで。TEST_RUNNER_LIVE_CONNECTOR=1 を付けた時だけ動く。
+    /// 最後にアカウントとデータを削除するので、サーバーにも残らない。
+    func testLivePlanFromAIAppears() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["LIVE_CONNECTOR"] == "1")
+        let app = XCUIApplication()
+        app.launch()
+        let skipLogin = app.buttons["ログインしないで使う"]
+        XCTAssertTrue(skipLogin.waitForExistence(timeout: 15), "はじめての状態で動かしてください")
+        sleep(3)
+        skipLogin.tap()
+        let next = app.buttons["onboardingNext"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        next.tap()
+        next.tap()
+        app.buttons["Claude"].tap()
+        next.tap()
+        app.buttons["createConnector"].tap()
+        let url = app.staticTexts["connectorURL"]
+        XCTAssertTrue(url.waitForExistence(timeout: 20))
+        let address = try XCTUnwrap(URL(string: url.label))
+        app.buttons["とばす"].tap()
+        XCTAssertTrue(app.staticTexts["今日の予定はまだありません"].waitForExistence(timeout: 5))
+        XCUIDevice.shared.press(.home)
+
+        var request = URLRequest(url: address)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
+        let start = Date.now.addingTimeInterval(600).formatted(.iso8601)
+        let end = Date.now.addingTimeInterval(3000).formatted(.iso8601)
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": ["name": "add_plans", "arguments": ["plans": [["title": "AIの予定", "start": start, "end": end]]]],
+        ])
+        _ = try await URLSession.shared.data(for: request)
+
+        app.activate()
+        XCTAssertTrue(app.descendants(matching: .any)["arrivedBanner"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["AIの予定"].firstMatch.waitForExistence(timeout: 5))
+        snapshot("live-arrived")
+
+        app.buttons["メニュー"].tap()
+        app.buttons["設定"].tap()
+        let account = app.buttons["accountLink"]
+        for _ in 0..<6 where !account.isHittable { app.swipeUp() }
+        account.tap()
+        app.buttons["deleteAccount"].tap()
+        app.alerts.buttons["削除する"].tap()
+        XCTAssertTrue(skipLogin.waitForExistence(timeout: 15))
+    }
+
     func testDeletingTheAccountReturnsToTheFirstScreen() {
         let app = launch("today")
         XCTAssertTrue(app.buttons["メニュー"].waitForExistence(timeout: 10))

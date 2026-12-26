@@ -21,9 +21,15 @@ Xcode の Product > Scheme > Edit Scheme > Run > Arguments に `-demo` を足す
 - `project.yml` … プロジェクトの設計図。ファイルを足したら `xcodegen generate`
 - `Tools` … アイコンを描く・テストする・画面を撮るスクリプト
 
+## AIとつなぐしくみ
+AI → `supabase/functions/mcp`（専用URLの受付・MCPサーバー） → 表 `connector_batches` → `supabase/functions/connector` → アプリ（`App/Core/Connector.swift`）
+
+- アプリが受け取って保存すると、サーバーの予定は消える。URLと端末の鍵は、もとに戻せない形でだけサーバーに置く
+- この2つの関数は、URLと端末の鍵で自分で本人を確かめるので、Supabase の JWT 確認はオフにして置く（`verify_jwt = false`）
+- 本物の受付まで通すテスト: `Tools/connector-e2e.mjs` と、`TEST_RUNNER_LIVE_CONNECTOR=1` を付けた `ConnectorTests`
+
 ## 次の段階をつなぐ場所
 - Supabase のログインとアカウント削除 … `AccountBackend`（いまは `LocalOnlyBackend`）
-- AI（MCP）から届いた予定 … `ScheduleStore.sync(_:source:from:to:)`
 - 同期 … `PlanBlock` と `ActualSession` は、もう id・updatedAt・deletedAt を持っている
 - ホーム画面のウィジェット … `LiveActivity/TimerLiveActivity.swift` の `WidgetBundle`
 

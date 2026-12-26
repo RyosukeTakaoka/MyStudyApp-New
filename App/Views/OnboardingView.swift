@@ -118,7 +118,7 @@ struct OnboardingView: View {
         case .chooseAI:
             PageLayout(title: "ふだん使うAI", text: "なくても使えます。あとから設定でも選べます。") { AIChoiceList(selection: $settings.aiChoice) }
         case .connect:
-            PageLayout(title: "つなぐ", text: "あなた専用のURLを、\(aiName)のコネクタに貼ります。") { ConnectorCard() }
+            PageLayout(title: "つなぐ", text: "あなた専用のURLを作って、\(aiName)に貼ります。あとから設定でもできます。") { ConnectorCard() }
         case .firstWords:
             PageLayout(title: "最初のひとこと", text: "つないだあとは、\(aiName)にこんなふうに頼みます。") { FirstWords() }
         case .arrived:
@@ -338,26 +338,6 @@ struct AIChoiceList: View {
                 .overlay(alignment: .bottom) { if choice != .later { Palette.line.frame(height: 1) } }
             }
         }
-        .card()
-    }
-}
-
-/// MCPサーバーができるまでは「準備中」
-struct ConnectorCard: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("あなた専用のURL").font(.footnote).foregroundStyle(Palette.secondary)
-                Spacer()
-                Text("準備中").font(.footnote.weight(.semibold)).foregroundStyle(Palette.over)
-            }
-            Text("AIから予定を入れるしくみは、次の版で使えるようになります。URLもその時にここへ出ます。")
-                .font(.subheadline)
-            Text("それまでは、iPhoneのカレンダーか手入力で予定を入れられます。")
-                .font(.subheadline).foregroundStyle(Palette.secondary)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .card()
     }
 }

@@ -13,6 +13,7 @@ final class AppModel {
     let settings: AppSettings
     let store: ScheduleStore
     let account: AccountStore
+    let connector: ConnectorStore
     @ObservationIgnored let calendar = CalendarReader()
     @ObservationIgnored let isDemo: Bool
 
@@ -27,6 +28,8 @@ final class AppModel {
     var summary: SummaryTarget?
     /// 使い方の画面
     var isShowingGuide = false
+    /// AIから届いたばかりの予定の数。知らせを出したら空にもどす。
+    var arrivedPlans: Int?
     /// 開いているシート（設定・予定の編集）の数
     var openSheets = 0
 
@@ -52,6 +55,7 @@ final class AppModel {
         }
         store = ScheduleStore(inMemory: isDemo)
         account = AccountStore(isDemo: isDemo)
+        connector = ConnectorStore(isDemo: isDemo)
         #if DEBUG
         demo?.apply(to: self)
         #endif
@@ -250,6 +254,20 @@ final class AppModel {
         store.sync(calendar.plans(from: from, to: to), source: .calendar, from: from, to: to)
     }
 
+    // MARK: AIとつなぐ
+
+    var connectorProfile: ConnectorProfile { ConnectorProfile(goalMinutes: settings.goalMinutes) }
+
+    /// 専用URLに届いている予定を受け取る。端末に保存してから、サーバーに受け取ったと知らせる。
+    func receiveFromAI() async {
+        let deliveries = await connector.fetch(connectorProfile)
+        guard !deliveries.isEmpty else { return }
+        let count = store.receive(deliveries, now: AppClock.now)
+        refreshLiveActivity()
+        if count > 0 { withAnimation { arrivedPlans = count } }
+        await connector.acknowledge(deliveries)
+    }
+
     /// 許可されなかった時は false を返す。
     func setCalendar(_ on: Bool) async -> Bool {
         if on {
@@ -285,12 +303,14 @@ final class AppModel {
     // MARK: アカウント削除
 
     func deleteAccount() async throws {
+        try await connector.disconnect()
         try await account.deleteFromServer()
         NotificationService.cancelTimerEnd()
         LiveActivityService.removeAll()
         timerBlock = nil
         isShowingWrap = false
         summary = nil
+        arrivedPlans = nil
         isShowingGuide = false
         store.deleteEverything()
         account.signOut()

@@ -50,6 +50,13 @@ struct RootView: View {
             app.showWelcomeIfNeeded()
             Task { await app.account.checkStillValid() }
         }
+        // 開いている間は、1分ごとにAIからの予定を見に行く
+        .task(id: scenePhase) {
+            while scenePhase == .active, !Task.isCancelled {
+                await app.receiveFromAI()
+                try? await Task.sleep(for: .seconds(60))
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged)) { _ in app.syncCalendar() }
     }
 
@@ -76,6 +83,7 @@ struct MainTabs: View {
             Tab("ふりかえり", systemImage: "chart.bar", value: AppTab.review) { ReviewView() }
         }
         .tabViewStyle(.sidebarAdaptable)
+        .overlay(alignment: .bottom) { ArrivedBanner() }
         .fullScreenCover(item: $app.timerBlock) { TimerScreen(block: $0) }
         .fullScreenCover(isPresented: $app.isShowingWrap) { WrapView() }
         .fullScreenCover(isPresented: $app.isShowingGuide) { GuideView() }

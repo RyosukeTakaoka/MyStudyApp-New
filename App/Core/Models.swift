@@ -1,7 +1,7 @@
 import Foundation
 import SwiftData
 
-/// 予定がどこから来たか。`ai` は次の段階（MCPサーバー）で使う。
+/// 予定がどこから来たか。`ai` は、専用URLを通してAIから届いた予定。
 enum PlanSource: String {
     case manual, calendar, ai
 }
