@@ -33,7 +33,7 @@ struct SettingsView: View {
                         NavigationLink { AccountView() } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(app.account.isSignedIn ? (app.account.name ?? "Appleでログイン中") : "ログインしていません")
+                                    Text(app.account.isSignedIn ? (app.account.name ?? "\(app.account.methodLabel)でログイン中") : "ログインしていません")
                                     Text("ログイン・データの削除").font(.footnote).foregroundStyle(Palette.secondary)
                                 }
                                 Spacer()
@@ -81,18 +81,18 @@ struct AccountView: View {
                 if app.account.isSignedIn {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(app.account.name ?? "名前なし").font(.title2.bold())
-                        Text("Appleでログイン中").font(.subheadline).foregroundStyle(Palette.secondary)
+                        Text("\(app.account.methodLabel)でログイン中").font(.subheadline).foregroundStyle(Palette.secondary)
                     }
                     Button("ログアウト") { app.account.signOut() }.buttonStyle(PillButtonStyle(isQuiet: true))
                 } else {
                     Text("ログインしなくても、すべての機能を使えます。").font(.body).foregroundStyle(Palette.secondary)
-                    AppleSignInButton { if !$0 { message = "ログインできませんでした。時間をおいてためしてください。" } }
+                    SignInButtons { if !$0 { message = "ログインできませんでした。時間をおいてためしてください。" } }
                 }
                 VStack(alignment: .leading, spacing: 12) {
                     Text("アカウントとデータの削除").font(.headline)
                     Text("予定、実際の記録、設定、ログイン情報をすべて消します。元にはもどせません。iPhoneのカレンダーの予定は消えません。")
                         .font(.subheadline).foregroundStyle(Palette.secondary)
-                    if app.account.isSignedIn {
+                    if app.account.isSignedIn, app.account.methodLabel == "Apple" {
                         Text("Appleとのつながりは、設定アプリの 自分の名前 →「Appleでサインイン」からも解除できます。")
                             .font(.footnote).foregroundStyle(Palette.secondary)
                     }

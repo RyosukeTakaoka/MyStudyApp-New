@@ -38,12 +38,12 @@ final class AppModel {
     init() {
         #if DEBUG
         let demo = DemoOptions.current
-        #else
-        let demo: DemoOptions? = nil
-        #endif
         isDemo = demo != nil
+        #else
+        isDemo = false
+        #endif
         LaunchImageCache.clearAfterUpdate()
-        if demo != nil {
+        if isDemo {
             let suite = "demo"
             UserDefaults().removePersistentDomain(forName: suite)
             settings = AppSettings(defaults: UserDefaults(suiteName: suite)!)
@@ -285,7 +285,7 @@ final class AppModel {
     // MARK: アカウント削除
 
     func deleteAccount() async throws {
-        if let userID = account.userID { try await account.backend.deleteAccount(userID: userID) }
+        try await account.deleteFromServer()
         NotificationService.cancelTimerEnd()
         LiveActivityService.removeAll()
         timerBlock = nil

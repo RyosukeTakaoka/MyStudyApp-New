@@ -175,59 +175,115 @@ enum LiveActivityService {
 
 // MARK: - アカウント
 
-/// サーバー側のアカウント。Supabase を足す時は、これを実装したものに差しかえる。
-protocol AccountBackend {
-    func deleteAccount(userID: String) async throws
-}
-
-/// 最初の版はデータが端末の中だけなので、サーバーで消すものはない。
-struct LocalOnlyBackend: AccountBackend {
-    func deleteAccount(userID: String) async throws {}
-}
-
 @MainActor @Observable
 final class AccountStore {
-    private(set) var userID: String?
-    private(set) var name: String?
-    @ObservationIgnored let backend: AccountBackend
+    private var appleUserID: String?
+    private var appleName: String?
+    private var web: WebAccount?
+    /// いま使える、Apple以外のログイン方法
+    private(set) var webMethods: [WebMethod] = []
+    @ObservationIgnored private let service = WebSignIn()
     @ObservationIgnored private let isDemo: Bool
 
-    init(backend: AccountBackend = LocalOnlyBackend(), isDemo: Bool) {
-        self.backend = backend
+    init(isDemo: Bool) {
         self.isDemo = isDemo
-        if !isDemo {
-            userID = Keychain.read("appleUserID")
-            name = Keychain.read("appleUserName")
+        guard !isDemo else {
+            webMethods = WebMethod.allCases
+            return
         }
+        appleUserID = Keychain.read("appleUserID")
+        appleName = Keychain.read("appleUserName")
+        web = Keychain.read("webAccount").flatMap { try? JSONDecoder().decode(WebAccount.self, from: Data($0.utf8)) }
     }
 
-    var isSignedIn: Bool { userID != nil }
+    var isSignedIn: Bool { appleUserID != nil || web != nil }
+    var name: String? { web?.label ?? appleName }
+    var methodLabel: String { web?.method.label ?? "Apple" }
+
+    // MARK: Google とメール
+
+    func loadWebMethods() async {
+        guard !isDemo else { return }
+        webMethods = await service.methods()
+    }
+
+    func beginGoogle() -> URL { service.googleURL(verifier: newVerifier(for: .google)) }
+
+    func sendLoginLink(to email: String) async -> Bool {
+        guard !isDemo else { return true }
+        return (try? await service.sendLink(to: email, verifier: newVerifier(for: .email))) != nil
+    }
+
+    /// Google の画面や、メールのリンクから戻ってきた時
+    func finishWebSignIn(_ url: URL) async -> Bool {
+        guard let verifier = Keychain.read("webVerifier"), let method = Keychain.read("webMethod").flatMap(WebMethod.init),
+              let account = try? await service.finish(url, verifier: verifier, method: method) else { return false }
+        Keychain.delete("webVerifier")
+        signOut()
+        save(account)
+        return true
+    }
+
+    /// メールのリンクは、アプリが一度終わったあとに押されることもあるので、合言葉をしまっておく。
+    private func newVerifier(for method: WebMethod) -> String {
+        let verifier = WebSignIn.makeVerifier()
+        Keychain.write("webVerifier", verifier)
+        Keychain.write("webMethod", method.rawValue)
+        return verifier
+    }
+
+    private func save(_ account: WebAccount) {
+        web = account
+        if let data = try? JSONEncoder().encode(account) { Keychain.write("webAccount", String(decoding: data, as: UTF8.self)) }
+    }
+
+    /// サーバーにあるアカウントを消す。Appleでログインした人の情報は端末の中だけなので、何もしない。
+    func deleteFromServer() async throws {
+        guard var account = web else { return }
+        let tokens = try await service.accessToken(for: account)
+        account.refreshToken = tokens.refresh
+        save(account)
+        try await service.deleteAccount(token: tokens.access)
+    }
+
+    // MARK: Apple
 
     func signIn(_ credential: ASAuthorizationAppleIDCredential) {
-        userID = credential.user
+        signOut()
+        appleUserID = credential.user
         Keychain.write("appleUserID", credential.user)
         // 名前は、はじめてログインした時の1回しか渡されない
         if let parts = credential.fullName {
             let formatted = PersonNameComponentsFormatter().string(from: parts)
             if !formatted.isEmpty {
-                name = formatted
+                appleName = formatted
                 Keychain.write("appleUserName", formatted)
             }
         }
     }
 
     func signOut() {
-        userID = nil
-        name = nil
+        let old = web
+        appleUserID = nil
+        appleName = nil
+        web = nil
         guard !isDemo else { return }
         Keychain.delete("appleUserID")
         Keychain.delete("appleUserName")
+        Keychain.delete("webAccount")
+        // サーバーに残るログインの記録も消す。通信できなくても、この端末からはもうログアウトしている。
+        if let old {
+            Task { [service] in
+                guard let token = try? await service.accessToken(for: old).access else { return }
+                try? await service.signOut(token: token)
+            }
+        }
     }
 
     /// 設定アプリで「Appleでサインイン」をやめていたら、こちらもログアウトする。
     func checkStillValid() async {
-        guard let userID, !isDemo else { return }
-        let state = try? await ASAuthorizationAppleIDProvider().credentialState(forUserID: userID)
+        guard let appleUserID, !isDemo else { return }
+        let state = try? await ASAuthorizationAppleIDProvider().credentialState(forUserID: appleUserID)
         if state == .revoked { signOut() }
     }
 }

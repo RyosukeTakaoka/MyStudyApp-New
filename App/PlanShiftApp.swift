@@ -21,6 +21,7 @@ struct RootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @State private var isRevealVisible = true
+    @State private var isLinkFailed = false
 
     var body: some View {
         ZStack {
@@ -49,6 +50,15 @@ struct RootView: View {
             app.refreshLiveActivity()
             app.showWelcomeIfNeeded()
             Task { await app.account.checkStillValid() }
+        }
+        // メールのログインのリンクから戻ってきた時
+        .onOpenURL { url in
+            Task { if await app.account.finishWebSignIn(url) { app.settings.didPassLogin = true } else { isLinkFailed = true } }
+        }
+        .alert("ログインできませんでした", isPresented: $isLinkFailed) {
+            Button("とじる", role: .cancel) {}
+        } message: {
+            Text("リンクが古いか、もう使われています。もう一度メールを送ってください。")
         }
         .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged)) { _ in app.syncCalendar() }
     }

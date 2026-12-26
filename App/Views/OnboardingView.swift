@@ -16,7 +16,7 @@ struct LoginView: View {
             }
             Spacer()
             VStack(spacing: 8) {
-                AppleSignInButton { succeeded in
+                SignInButtons { succeeded in
                     if succeeded { app.settings.didPassLogin = true } else { isFailed = true }
                 }
                 Button("ログインしないで使う") { app.settings.didPassLogin = true }
