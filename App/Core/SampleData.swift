@@ -3,15 +3,6 @@ import Foundation
 /// 見本の予定。「見本でためす」と、開発中の確認（Demo.swift）で使う。保存も送信もしない。
 @MainActor
 enum SampleData {
-    /// カレンダーを「ふりかえりに出す」にした時の見本
-    @MainActor static var calendarEvents: [CalendarEvent] {
-        let today = Cal.startOfDay(AppClock.now)
-        return [
-            CalendarEvent(id: "s1", title: "家族で買い物", start: Cal.time(10 * 60, on: today), end: Cal.time(11 * 60, on: today), isAllDay: false, calendar: "ファミリー"),
-            CalendarEvent(id: "s2", title: "歯医者", start: Cal.time(14 * 60 + 40, on: today), end: Cal.time(15 * 60 + 25, on: today), isAllDay: false, calendar: "自分"),
-        ]
-    }
-
     /// `isFinished` は、今日の予定をぜんぶ終えた形にする。
     static func seed(_ store: ScheduleStore, today: Date, now: Date? = nil, isFinished: Bool = false) {
         func add(_ title: String, _ from: (Int, Int), _ to: (Int, Int), day: Date, actual: ((Int, Int), (Int, Int))? = nil) {

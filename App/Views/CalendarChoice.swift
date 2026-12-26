@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// iPhoneのカレンダーの予定を、どうあつかうかをえらぶ画面。はじめの設定・設定・「今日」から同じものを開く。
+/// iPhoneのカレンダーの予定を、このアプリに入れるかどうかの画面。はじめの設定・設定・「今日」から同じものを開く。
 struct CalendarChoicePage: View {
     var body: some View {
-        PageLayout(title: "カレンダーの予定", text: "iPhoneのカレンダーを読みこめます。カレンダーの中身は書きかえません。あとから設定で変えられます。") { CalendarChoiceList() }
+        PageLayout(title: "カレンダーの予定", text: "iPhoneのカレンダーの予定を、このアプリにも入れますか？") { CalendarChoiceList() }
     }
 }
 
@@ -14,37 +14,17 @@ struct CalendarChoiceList: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var isDenied = false
 
-    /// nil は「読みこまない」
-    private var chosen: CalendarPlace? { app.settings.calendarOn ? app.settings.calendarPlace : nil }
-
     var body: some View {
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
         VStack(alignment: .leading, spacing: 12) {
-            Text("たとえば、カレンダーに「歯医者」が入っていると…").font(.subheadline.weight(.semibold))
             layout {
-                option(.plans)
-                option(.review)
+                option(true, "入れる", "カレンダーの「歯医者」も並びます")
+                option(false, "入れない", "このアプリの予定だけが並びます")
             }
-            Button { choose(nil) } label: {
-                HStack(spacing: 12) {
-                    mark(chosen == nil)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("読みこまない").font(.body.weight(.semibold))
-                        Text("このアプリの予定だけを使います").font(.footnote).foregroundStyle(Palette.secondary)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 16)
-                .frame(minHeight: 64)
-                .contentShape(.rect)
-                .card()
-                .overlay { frame(chosen == nil) }
-            }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(chosen == nil ? .isSelected : [])
-            .accessibilityIdentifier("calendarPlace-off")
+            Text("カレンダーの中身は変わりません。終日の予定は入りません。")
+                .font(.footnote).foregroundStyle(Palette.secondary)
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: chosen)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: app.settings.calendarOn)
         .alert("カレンダーを読めませんでした", isPresented: $isDenied) {
             Button("設定をひらく") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
             Button("とじる", role: .cancel) {}
@@ -53,16 +33,20 @@ struct CalendarChoiceList: View {
         }
     }
 
-    /// 上に小さな画面の絵、下に名前と説明
-    private func option(_ place: CalendarPlace) -> some View {
-        Button { choose(place) } label: {
+    /// 上に「今日」の画面の小さな絵、下に名前と説明
+    private func option(_ isOn: Bool, _ title: String, _ detail: String) -> some View {
+        let isChosen = app.settings.calendarOn == isOn
+        return Button {
+            Task { isDenied = await !app.setCalendar(isOn) }
+        } label: {
             VStack(alignment: .leading, spacing: 12) {
-                CalendarPicture(place: place)
+                TodayPicture(hasCalendar: isOn)
                 HStack(alignment: .top, spacing: 8) {
-                    mark(chosen == place)
+                    Image(systemName: isChosen ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(isChosen ? Palette.actual : Palette.planDash).font(.title3)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(place.label).font(.subheadline.weight(.semibold))
-                        Text(place.detail).font(.footnote).foregroundStyle(Palette.secondary)
+                        Text(title).font(.headline)
+                        Text(detail).font(.footnote).foregroundStyle(Palette.secondary)
                     }
                     .multilineTextAlignment(.leading)
                 }
@@ -71,73 +55,46 @@ struct CalendarChoiceList: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .contentShape(.rect)
             .card()
-            .overlay { frame(chosen == place) }
+            .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Palette.actualBright, lineWidth: 2).opacity(isChosen ? 1 : 0) }
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(chosen == place ? .isSelected : [])
-        .accessibilityIdentifier("calendarPlace-\(place.rawValue)")
-    }
-
-    private func mark(_ isOn: Bool) -> some View {
-        Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
-            .foregroundStyle(isOn ? Palette.actual : Palette.planDash).font(.title3)
-    }
-
-    private func frame(_ isOn: Bool) -> some View {
-        RoundedRectangle(cornerRadius: 16).strokeBorder(Palette.actualBright, lineWidth: 2).opacity(isOn ? 1 : 0)
-    }
-
-    private func choose(_ place: CalendarPlace?) {
-        guard let place else {
-            Task { _ = await app.setCalendar(false) }
-            return
-        }
-        app.setCalendarPlace(place)
-        // 設定アプリで許可が消されていることもあるので、毎回たしかめる
-        Task { isDenied = await !app.setCalendar(true) }
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
+        .accessibilityIdentifier(isOn ? "calendar-on" : "calendar-off")
     }
 }
 
-/// えらぶとどう見えるかの、小さな画面の絵。カレンダーから来た予定だけに色をつける。
-private struct CalendarPicture: View {
-    let place: CalendarPlace
+/// えらぶと「今日」がどう見えるかの、小さな画面の絵。カレンダーから来た予定だけに色をつける。
+private struct TodayPicture: View {
+    let hasCalendar: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(place == .plans ? "今日" : "ふりかえり").font(.system(size: 13, weight: .bold))
-            if place == .plans {
-                Text("\(Text("17:00").font(.system(size: 20, weight: .bold))) に終わります").font(.system(size: 10, weight: .semibold))
-                list {
-                    line("13:00", "資料づくり")
-                    dentist
-                    line("16:00", "英語の勉強")
+            Text("今日").font(.system(size: 13, weight: .bold))
+            Text("\(Text("17:00").font(.system(size: 20, weight: .bold))) に終わります").font(.system(size: 10, weight: .semibold))
+            VStack(spacing: 0) {
+                line("13:00", "資料づくり")
+                if hasCalendar {
+                    HStack(spacing: 4) {
+                        line("14:40", "歯医者")
+                        Image(systemName: "calendar").font(.system(size: 10, weight: .semibold)).padding(.trailing, 6)
+                    }
+                    .foregroundStyle(Palette.over)
+                    .background(Palette.over.opacity(0.14))
+                } else {
+                    // 2つの絵で、ほかの予定を同じ高さにそろえる
+                    Color.clear.frame(height: 26)
                 }
-            } else {
-                Text("\(Text("80%").font(.system(size: 20, weight: .bold)).foregroundStyle(Palette.actualText)) できました").font(.system(size: 10, weight: .semibold))
-                list { line("13:00", "資料づくり") }
-                Text("カレンダーの予定").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.secondary)
-                list { dentist }
+                line("16:00", "英語の勉強")
             }
+            .background(Palette.card)
+            .clipShape(.rect(cornerRadius: 8))
         }
         .padding(10)
-        .frame(maxWidth: .infinity, minHeight: 164, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 156, alignment: .topLeading)
         .background(Palette.background, in: .rect(cornerRadius: 12))
         .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.line) }
         .accessibilityHidden(true)
-    }
-
-    private var dentist: some View {
-        HStack(spacing: 4) {
-            line("14:40", "歯医者")
-            Image(systemName: "calendar").font(.system(size: 10, weight: .semibold)).padding(.trailing, 6)
-        }
-        .foregroundStyle(Palette.over)
-        .background(Palette.over.opacity(0.14))
-    }
-
-    private func list(@ViewBuilder _ content: () -> some View) -> some View {
-        VStack(spacing: 0, content: content).background(Palette.card).clipShape(.rect(cornerRadius: 8))
     }
 
     private func line(_ time: String, _ title: String) -> some View {

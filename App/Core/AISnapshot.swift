@@ -14,20 +14,6 @@ enum AISnapshot {
             if !note.isEmpty { entry["day_note"] = note }
             days[Cal.key(day)] = entry
         }
-        // 見るだけのカレンダーの予定も、AIがよけて計画できるように見せる
-        let first = Cal.adding(days: -28, to: today)
-        let events = app.calendarEvents(from: first, to: Cal.adding(days: 15, to: today))
-        for day in (0..<43).map({ Cal.adding(days: $0, to: first) }) {
-            let parts = events.compactMap { $0.part(on: day) }
-            guard !parts.isEmpty else { continue }
-            let next = Cal.adding(days: 1, to: day)
-            var entry = days[Cal.key(day)] as? [String: Any] ?? ["plans": [Any]()]
-            entry["calendar_events"] = parts.map { part -> [String: Any] in
-                if part.isAllDay { return ["title": part.title, "all_day": true] }
-                return ["title": part.title, "start": Fmt.time(part.start), "end": part.end == next ? "24:00" : Fmt.time(part.end)]
-            }
-            days[Cal.key(day)] = entry
-        }
         return [
             "days": days,
             "week_tasks": app.store.goals(in: Cal.mondayWeekStart(now)).map { ["title": $0.title, "target": $0.count, "done": app.store.filled($0)] },

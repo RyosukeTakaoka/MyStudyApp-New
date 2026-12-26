@@ -294,12 +294,10 @@ private struct TodayMain: View {
                     .font(.subheadline).foregroundStyle(Palette.secondary)
             }
             if !app.settings.calendarOn {
-                Button("iPhoneのカレンダーから読みこむ", systemImage: "calendar") {
+                Button("iPhoneのカレンダーの予定を入れる", systemImage: "calendar") {
                     isChoosingPlace = true
                 }
                 .buttonStyle(PillButtonStyle())
-            } else if app.settings.calendarPlace == .review {
-                Text("カレンダーの予定は、「ふりかえり」の日に出ています。").font(.footnote).foregroundStyle(Palette.secondary)
             }
             if app.connector.account != nil {
                 Button(isCopied ? "コピーしました。AIに貼ってください" : "AIにたのむ文をコピー", systemImage: isCopied ? "checkmark" : "sparkles") {

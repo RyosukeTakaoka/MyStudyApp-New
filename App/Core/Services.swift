@@ -38,7 +38,6 @@ final class AppSettings {
     var sharesWithAI: Bool { didSet { defaults.set(sharesWithAI, forKey: "sharesWithAI") } }
     var aiChoice: AIChoice? { didSet { defaults.set(aiChoice?.rawValue, forKey: "aiChoice") } }
     var calendarOn: Bool { didSet { defaults.set(calendarOn, forKey: "calendarOn") } }
-    var calendarPlace: CalendarPlace { didSet { defaults.set(calendarPlace.rawValue, forKey: "calendarPlace") } }
     var notificationsOn: Bool { didSet { defaults.set(notificationsOn, forKey: "notificationsOn") } }
     var lockScreenTimerOn: Bool { didSet { defaults.set(lockScreenTimerOn, forKey: "lockScreenTimerOn") } }
     var focusHintOn: Bool { didSet { defaults.set(focusHintOn, forKey: "focusHintOn") } }
@@ -69,8 +68,10 @@ final class AppSettings {
         goalsUpdated = defaults.object(forKey: "goalsUpdated") as? Int64 ?? (defaults.object(forKey: "goalMinutes") == nil ? 0 : 1)
         goalsNeedSync = defaults.object(forKey: "goalsNeedSync") as? Bool ?? true
         aiChoice = defaults.string(forKey: "aiChoice").flatMap(AIChoice.init)
+        // 前の版で「ふりかえりに出す」だった人は、予定に入れていなかったので「入れない」にする
+        if defaults.string(forKey: "calendarPlace") == "review" { defaults.set(false, forKey: "calendarOn") }
+        defaults.removeObject(forKey: "calendarPlace")
         calendarOn = defaults.bool(forKey: "calendarOn")
-        calendarPlace = defaults.string(forKey: "calendarPlace").flatMap(CalendarPlace.init) ?? .plans
         notificationsOn = defaults.bool(forKey: "notificationsOn")
         lockScreenTimerOn = defaults.object(forKey: "lockScreenTimerOn") as? Bool ?? true
         focusHintOn = defaults.bool(forKey: "focusHintOn")
@@ -121,7 +122,6 @@ final class AppSettings {
         sharesWithAI = false
         aiChoice = nil
         calendarOn = false
-        calendarPlace = .plans
         notificationsOn = false
         lockScreenTimerOn = true
         focusHintOn = false
@@ -150,31 +150,6 @@ enum AIChoice: String, CaseIterable, Identifiable {
 // MARK: - iPhoneのカレンダー（読むだけ）
 
 /// 読みこんだ予定を、どこに出すか
-enum CalendarPlace: String, CaseIterable, Identifiable {
-    case plans, review
-    var id: String { rawValue }
-    var label: String { self == .plans ? "今日の予定に入れる" : "ふりかえりに出す" }
-    var detail: String { self == .plans ? "ほかの予定といっしょに並び、終わる時刻に入ります。タイマーでも計れます" : "1日のおわりに見るだけです。終わる時刻は変わりません" }
-}
-
-/// 「ふりかえり」に見るだけで出す、カレンダーの予定
-struct CalendarEvent: Identifiable, Equatable {
-    let id: String
-    let title: String
-    let start: Date
-    let end: Date
-    let isAllDay: Bool
-    let calendar: String
-
-    /// その日にかかっている分だけを切りとる。かかっていなければ nil。1日じゅう続く日は終日にする。
-    func part(on day: Date) -> CalendarEvent? {
-        let next = Cal.adding(days: 1, to: day)
-        guard start < next, end > day || start >= day else { return nil }
-        let (from, to) = (max(start, day), min(end, next))
-        return CalendarEvent(id: id, title: title, start: from, end: to, isAllDay: isAllDay || (from == day && to == next), calendar: calendar)
-    }
-}
-
 @MainActor
 final class CalendarReader {
     private let store = EKEventStore()
@@ -189,28 +164,16 @@ final class CalendarReader {
         let predicate = store.predicateForEvents(withStart: from, end: to, calendars: nil)
         return store.events(matching: predicate).compactMap { event in
             guard !event.isAllDay, event.status != .canceled, event.startDate >= from,
-                  let id = Self.id(event),
+                  // iPhoneとiPadで同じになる方の番号
+                  let identifier = event.calendarItemExternalIdentifier ?? event.eventIdentifier,
                   event.endDate > event.startDate,
                   event.endDate.timeIntervalSince(event.startDate) < 24 * 3600,
                   !Self.isDeclined(event) else { return nil }
+            // くり返しの予定は、同じIDが毎回出てくるので日時を足して区別する
+            let id = event.hasRecurrenceRules
+                ? "\(identifier)|\(Int(event.occurrenceDate.timeIntervalSince1970))" : identifier
             return IncomingPlan(externalID: id, title: event.title ?? "予定", start: event.startDate, end: event.endDate)
         }
-    }
-
-    func events(from: Date, to: Date) -> [CalendarEvent] {
-        store.events(matching: store.predicateForEvents(withStart: from, end: to, calendars: nil))
-            .filter { $0.status != .canceled && !Self.isDeclined($0) }
-            .map { event in
-                CalendarEvent(id: Self.id(event) ?? UUID().uuidString, title: event.title ?? "予定", start: event.startDate, end: event.endDate,
-                              isAllDay: event.isAllDay, calendar: event.calendar?.title ?? "")
-            }
-            .sorted { ($0.isAllDay ? 0 : 1, $0.start) < ($1.isAllDay ? 0 : 1, $1.start) }
-    }
-
-    /// iPhoneとiPadで同じになる方の番号。くり返しの予定は、同じ番号が毎回出てくるので日時を足して区別する。
-    private static func id(_ event: EKEvent) -> String? {
-        guard let identifier = event.calendarItemExternalIdentifier ?? event.eventIdentifier else { return nil }
-        return event.hasRecurrenceRules ? "\(identifier)|\(Int(event.occurrenceDate.timeIntervalSince1970))" : identifier
     }
 
     private static func isDeclined(_ event: EKEvent) -> Bool {

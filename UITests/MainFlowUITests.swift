@@ -452,26 +452,24 @@ final class MainFlowUITests: XCTestCase {
         snapshot("privacy")
     }
 
-    /// カレンダーの予定を「ふりかえりに出す」にすると、日のふりかえりに見るだけで出る
-    func testCalendarCanBeShownInTheReview() {
+    /// カレンダーの予定を入れるかどうかを、設定で変える
+    func testCalendarCanBeTurnedOnInSettings() {
         let app = launch("settings")
         let link = app.buttons["calendarLink"]
         XCTAssertTrue(link.waitForExistence(timeout: 10))
         sleep(3)
         for _ in 0..<6 where !link.isHittable || link.frame.maxY > app.frame.height - 90 { app.swipeUp() }
         link.tap()
-        let choice = app.buttons["calendarPlace-review"]
-        XCTAssertTrue(choice.waitForExistence(timeout: 3))
-        choice.tap()
+        let on = app.buttons["calendar-on"]
+        XCTAssertTrue(on.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["calendar-off"].isSelected)
+        on.tap()
         sleep(1)
-        XCTAssertTrue(choice.isSelected)
-        snapshot("calendarPlace")
-        openTab("ふりかえり", app)
-        let events = app.staticTexts["カレンダーの予定"]
-        for _ in 0..<8 where !events.isHittable { app.swipeUp() }
-        app.swipeUp()
-        XCTAssertTrue(events.exists)
-        snapshot("calendarReview")
+        XCTAssertTrue(on.isSelected)
+        snapshot("calendar")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(link.waitForExistence(timeout: 3))
+        XCTAssertTrue(link.label.contains("入れる"))
     }
 
     /// 「今日」の画面で、前の日と次の日へ動く
@@ -546,7 +544,7 @@ final class MainFlowUITests: XCTestCase {
         snapshot("onboarding-1")
         skip.tap()
         XCTAssertTrue(app.staticTexts["カレンダーの予定"].waitForExistence(timeout: 3))
-        app.buttons["calendarPlace-plans"].tap()
+        app.buttons["calendar-on"].tap()
         sleep(1)
         snapshot("onboarding-2")
         next.tap()
@@ -561,10 +559,10 @@ final class MainFlowUITests: XCTestCase {
         // まとめから直して、まとめにもどる
         app.buttons["summary-カレンダー"].tap()
         XCTAssertTrue(app.staticTexts["カレンダーの予定"].waitForExistence(timeout: 3))
-        app.buttons["calendarPlace-review"].tap()
+        app.buttons["calendar-off"].tap()
         next.tap()
         XCTAssertTrue(app.buttons["summary-カレンダー"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.buttons["summary-カレンダー"].label.contains("ふりかえり"))
+        XCTAssertTrue(app.buttons["summary-カレンダー"].label.contains("入れない"))
         next.tap()
         // 使い方も、1ページずつとばせる
         XCTAssertTrue(app.staticTexts["長押しでタイマー"].waitForExistence(timeout: 8))
@@ -732,11 +730,11 @@ final class MainFlowUITests: XCTestCase {
         for _ in 0..<3 { begin.tap(); usleep(700_000) }
         app.buttons["ログインしないで使う"].tap()
         skipSetup(app)
-        let read = app.buttons["iPhoneのカレンダーから読みこむ"]
+        let read = app.buttons["iPhoneのカレンダーの予定を入れる"]
         XCTAssertTrue(read.waitForExistence(timeout: 5))
         snapshot("empty")
         read.tap()
-        app.buttons["calendarPlace-plans"].tap()
+        app.buttons["calendar-on"].tap()
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let allow = springboard.buttons["フルアクセスを許可"].firstMatch
         XCTAssertTrue(allow.waitForExistence(timeout: 5))

@@ -26,7 +26,7 @@ struct SettingsView: View {
                         }
                         .accessibilityIdentifier("goalLink")
                         if app.mode != .sample {
-                            link("calendar", .red, "カレンダー", "iPhoneの予定を、どこに出すか", value: settings.calendarSummary) {
+                            link("calendar", .red, "カレンダー", "iPhoneの予定を、このアプリにも入れる", value: settings.calendarSummary) {
                                 SettingsPage("") { CalendarChoicePage() }
                             }
                             .accessibilityIdentifier("calendarLink")
@@ -204,8 +204,7 @@ private struct SettingsPage<Content: View>: View {
 }
 
 extension AppSettings {
-    /// カレンダーの出し方を、設定の行の右に出す短いことば
-    var calendarSummary: String { !calendarOn ? "オフ" : calendarPlace == .plans ? "今日に入れる" : "ふりかえり" }
+    var calendarSummary: String { calendarOn ? "入れる" : "入れない" }
 }
 
 extension AppModel {

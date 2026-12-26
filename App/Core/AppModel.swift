@@ -427,22 +427,7 @@ final class AppModel {
         guard !isEditing else { return }
         let from = Cal.startOfDay(AppClock.now)
         let to = Cal.adding(days: 35, to: from)
-        // 「ふりかえりに出す」の時は、今日の予定には入れない（計ったり直したりした分は残る）
-        store.sync(settings.calendarPlace == .plans ? calendar.plans(from: from, to: to) : [], source: .calendar, from: from, to: to)
-    }
-
-    func setCalendarPlace(_ place: CalendarPlace) {
-        settings.calendarPlace = place
-        syncCalendar()
-    }
-
-    /// 見るだけのカレンダーの予定。もう自分の予定になっているものは、二重に出さない。
-    func calendarEvents(from: Date, to: Date) -> [CalendarEvent] {
-        guard settings.calendarOn, settings.calendarPlace == .review else { return [] }
-        if isDemo { return SampleData.calendarEvents.filter { $0.end > from && $0.start < to } }
-        guard calendar.isAuthorized else { return [] }
-        let mine = Set(store.blocks(from: Cal.adding(days: -1, to: from), to: to).compactMap(\.externalID))
-        return calendar.events(from: from, to: to).filter { !mine.contains($0.id) }
+        store.sync(calendar.plans(from: from, to: to), source: .calendar, from: from, to: to)
     }
 
     // MARK: AIとつなぐ
