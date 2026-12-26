@@ -92,17 +92,27 @@ struct OnboardingView: View {
         @Bindable var settings = app.settings
         switch step {
         case .goal:
-            PageLayout(title: "1日を終えたい時刻", text: "この時刻より遅くなりそうな時に、オレンジの文字でお知らせします。") { GoalPicker(minutes: $settings.goalMinutes) }
+            PageLayout(title: "1日を終えたい時刻", text: "この時刻より遅くなりそうな時に、オレンジの文字でお知らせします。") {
+                VStack(spacing: 16) {
+                    GoalPicker(minutes: $settings.goalMinutes)
+                    GoalPictures(minutes: settings.goalMinutes)
+                }
+            }
         case .calendar:
             CalendarChoicePage()
         case .chooseAI:
-            PageLayout(title: "ふだん使うAI", text: "なくても使えます。あとから設定でも選べます。") { AIChoiceList(selection: $settings.aiChoice) }
+            PageLayout(title: "ふだん使うAI", text: "なくても使えます。あとから設定でも選べます。") {
+                VStack(spacing: 16) {
+                    AIPictures()
+                    AIChoiceList(selection: $settings.aiChoice)
+                }
+            }
         case .connect:
             PageLayout(title: "AIとつなぐ", text: "あなた専用のURLを作って、\(aiName)に貼ります。あとから設定でもできます。") { ConnectorCard() }
         case .firstWords:
             PageLayout(title: "最初のひとこと", text: "つないだあとは、\(aiName)にこんなふうに頼みます。") { FirstWords { didCopyWords = true } }
         case .switches:
-            PageLayout(title: "使うものだけオン", text: "あとからいつでも変えられます。") { FeatureSwitches().card() }
+            PageLayout(title: "使うものだけオン", text: "あとからいつでも変えられます。") { FeatureSwitches() }
         case .done:
             PageLayout(title: "設定が終わりました", text: "直したい所は、押すともどれます。あとから「設定」でも変えられます。") { SetupSummary { fix($0) } }
         }
@@ -184,18 +194,18 @@ private struct SetupSummary: View {
         let settings = app.settings
         VStack(alignment: .leading, spacing: 24) {
             SettingsGroup {
-                row("moon.fill", .navy, "1日を終えたい時刻", Fmt.time(settings.goal(on: AppClock.now)), .goal)
-                row("calendar", .red, "カレンダー", settings.calendarSummary, .calendar)
-                row("sparkles", .purple, "AI", app.aiSummary, .chooseAI)
-                row("bell.fill", .brown, "通知", settings.notificationsOn ? "オン" : "オフ", .switches)
+                row("moon", "1日を終えたい時刻", Fmt.time(settings.goal(on: AppClock.now)), .goal)
+                row("calendar", "カレンダー", settings.calendarSummary, .calendar)
+                row("sparkles", "AI", app.aiSummary, .chooseAI)
+                row("bell", "通知", settings.notificationsOn ? "オン" : "オフ", .switches)
             }
             Label("つぎは、長押しでタイマーを動かす練習です。1分ほどで終わります。", systemImage: "hand.tap")
                 .font(.subheadline).foregroundStyle(Palette.secondary)
         }
     }
 
-    private func row(_ symbol: String, _ tint: LabelTint, _ title: String, _ value: String, _ step: OnboardingView.Step) -> some View {
-        Button { onFix(step) } label: { SettingsRow(symbol: symbol, tint: tint, title: title, value: value) }
+    private func row(_ symbol: String, _ title: String, _ value: String, _ step: OnboardingView.Step) -> some View {
+        Button { onFix(step) } label: { SettingsRow(symbol: symbol, title: title, value: value) }
             .buttonStyle(.plain)
             .accessibilityIdentifier("summary-\(title)")
     }
@@ -210,7 +220,7 @@ struct PageLayout<Content: View>: View {
         VStack(alignment: .leading, spacing: 24) {
             VStack(alignment: .leading, spacing: 8) {
                 Text(title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                Text(text).font(.body).foregroundStyle(Palette.secondary)
+                if !text.isEmpty { Text(text).font(.body).foregroundStyle(Palette.secondary) }
             }
             content
         }
@@ -289,24 +299,42 @@ struct AIChoiceList: View {
     }
 }
 
+/// 通知とロック画面のタイマーは絵からえらび、細かいことは下のスイッチで決める。
 struct FeatureSwitches: View {
     @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
-    @State private var deniedFeature: String?
+    @Environment(\.reducesMotion) private var reduceMotion
+    @State private var isDenied = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            row("通知", "タイマーが予定の長さになったら知らせる", app.settings.notificationsOn) { on in
-                Task { if await !app.setNotifications(on) { deniedFeature = "通知" } }
+        let settings = app.settings
+        VStack(alignment: .leading, spacing: 12) {
+            PicturePair {
+                PictureCard(title: "通知", detail: "予定の長さになったら知らせる", isChosen: settings.notificationsOn) {
+                    Task { isDenied = await !app.setNotifications(!settings.notificationsOn) }
+                } picture: {
+                    NoticePicture()
+                }
+                .accessibilityIdentifier("feature-notifications")
+                PictureCard(title: "ロック画面のタイマー", detail: "アプリをとじても見える", isChosen: settings.lockScreenTimerOn) {
+                    app.setLockScreenTimer(!settings.lockScreenTimerOn)
+                } picture: {
+                    LockTimerPicture()
+                }
+                .accessibilityIdentifier("feature-lockScreen")
             }
-            if app.settings.notificationsOn {
-                row("始まる5分前の通知", "予定が始まる前にも知らせる", app.settings.remindBeforeOn) { app.setReminder(\.remindBeforeOn, $0) }
-                row("10分ずれた時の通知", "始めるのがおくれたり、一時停止が続いたりした時に知らせる", app.settings.remindLateOn) { app.setReminder(\.remindLateOn, $0) }
+            Text("両方えらべます。もう一度押すと、オフになります。").font(.footnote).foregroundStyle(Palette.secondary)
+            VStack(spacing: 0) {
+                if settings.notificationsOn {
+                    row("始まる5分前の通知", "予定が始まる前にも知らせる", settings.remindBeforeOn) { app.setReminder(\.remindBeforeOn, $0) }
+                    row("10分ずれた時の通知", "始めるのがおくれたり、一時停止が続いたりした時に知らせる", settings.remindLateOn) { app.setReminder(\.remindLateOn, $0) }
+                }
+                row("集中モードの案内", "タイマー中に、オンにする方法を出す", settings.focusHintOn, isLast: true) { settings.focusHintOn = $0 }
             }
-            row("ロック画面のタイマー", "ダイナミックアイランドがある機種では、そこにも出る", app.settings.lockScreenTimerOn) { app.setLockScreenTimer($0) }
-            row("集中モードの案内", "タイマー中に、オンにする方法を出す", app.settings.focusHintOn, isLast: true) { app.settings.focusHintOn = $0 }
+            .card()
         }
-        .alert("\(deniedFeature ?? "")が許可されていません", isPresented: Binding(get: { deniedFeature != nil }, set: { if !$0 { deniedFeature = nil } })) {
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: [settings.notificationsOn, settings.lockScreenTimerOn])
+        .alert("通知が許可されていません", isPresented: $isDenied) {
             Button("設定をひらく") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
             Button("とじる", role: .cancel) {}
         } message: {

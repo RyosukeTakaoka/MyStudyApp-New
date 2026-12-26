@@ -55,7 +55,10 @@ private struct DigitColumn: View {
     var body: some View {
         RollingDigit(position: position, height: height)
             .onChange(of: isRolled) { _, rolled in
-                guard rolled else { return }
+                guard rolled else {
+                    position = Double(digit) - Self.lead
+                    return
+                }
                 move(to: Double(digit), .timingCurve(0.2, 0.9, 0.25, 1.06, duration: 1.4).delay(delay))
             }
             .onChange(of: digit) { _, new in

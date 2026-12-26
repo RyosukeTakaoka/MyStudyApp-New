@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 使い方。はじめの設定が終わったあとに1回だけ自動で出し、設定からいつでも見られる。
 struct GuideView: View {
-    enum Page: Int, CaseIterable { case about, hold, check, move, learn, connect }
+    enum Page: Int, CaseIterable { case about, hold, check, add, week, move, learn, connect }
 
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -19,7 +19,7 @@ struct GuideView: View {
 
     /// はじめての人は、説明と「つなぐ」を見たばかりなので、さわってためすページだけにする
     init(isFirstTime: Bool = false) {
-        let pages: [Page] = isFirstTime ? [.hold, .check, .move, .learn] : Page.allCases
+        let pages: [Page] = isFirstTime ? [.hold, .check, .add, .week, .move, .learn] : Page.allCases
         _pages = State(initialValue: pages)
         _page = State(initialValue: pages[0])
     }
@@ -85,6 +85,10 @@ struct GuideView: View {
             guidePage("長押しでタイマー", "「今日」の予定を長押しすると、その予定のタイマーがすぐに始まります。") { HoldDemo { tried.insert(.hold) } }
         case .check:
             guidePage("終わったら丸をタップ", "右の丸を押すと、予定が終わりになります。") { CheckDemo { tried.insert(.check) } }
+        case .add:
+            guidePage("予定とやることを足す", "「今日」の右上の「＋」で足します。「買い物」のように時刻を決めないものは、「時刻なし」にすると「やること」に入ります。") { AddDemo { tried.insert(.add) } }
+        case .week:
+            guidePage("週に何回かは、タスクに", "「英単語を週5回」のようなことは、「ふりかえり」の「タスク」で決めます。できた回数だけ、しるしが付きます。") { WeekTaskDemo { tried.insert(.week) } }
         case .move:
             guidePage("おくれたら、ずらす", "「カレンダー」の日の画面で、予定を少し押さえたまま上下に動かします。うしろの予定と、終わる時刻もいっしょに動きます。") { MoveDemo { tried.insert(.move) } }
         case .learn:
@@ -355,6 +359,212 @@ private struct CheckDemo: View {
             .frame(minHeight: 72)
             .card(24)
         }
+    }
+}
+
+/// 「＋」から、時刻なしの「やること」を足して、終わりにする
+private struct AddDemo: View {
+    private enum Lesson { case open, timeless, save, check, done }
+
+    let onDone: () -> Void
+    @Environment(\.reducesMotion) private var reduceMotion
+    @State private var lesson: Lesson = .open
+    @State private var isTimeless = false
+    @State private var isDone = false
+
+    private var isEditing: Bool { lesson == .timeless || lesson == .save }
+
+    private var advice: String {
+        switch lesson {
+        case .open: "「＋」を押してみてください"
+        case .timeless: "「時刻なし」をえらんでください"
+        case .save: "「保存」を押してください"
+        case .check, .done: "「やること」に入りました。終わったら、右の丸を押します"
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            TryLine(isDone: lesson == .done, before: advice, after: "できました。やることも、長押しでタイマーを計れます")
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("今日").font(.headline)
+                    Spacer()
+                    IconButton(symbol: "plus", label: "見本に予定を追加") { go(.timeless) }
+                        .disabled(lesson != .open)
+                        .overlay { FingerHint(isShown: lesson == .open) }
+                        .accessibilityIdentifier("guideAdd")
+                }
+                HStack(spacing: 12) {
+                    Text("13:00").font(.subheadline.monospacedDigit()).foregroundStyle(Palette.secondary)
+                        .frame(width: 48, alignment: .leading)
+                    Text("資料づくり")
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 16)
+                .frame(minHeight: 56)
+                .card()
+                .accessibilityElement(children: .combine)
+                if isEditing { editor.transition(.opacity) }
+                if lesson == .check || lesson == .done { task.transition(.opacity) }
+            }
+        }
+        .sensoryFeedback(.success, trigger: lesson) { $1 == .done }
+    }
+
+    /// 本物の「予定を追加」の画面を、小さくしたもの
+    private var editor: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("予定を追加").font(.footnote.weight(.semibold)).foregroundStyle(Palette.secondary)
+                Spacer()
+                Button("保存") { go(.check) }
+                    .font(.headline)
+                    .foregroundStyle(Palette.actualText)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(.rect)
+                    .buttonStyle(.plain)
+                    .disabled(lesson != .save)
+                    .opacity(lesson == .save ? 1 : 0.4)
+                    .overlay { FingerHint(isShown: lesson == .save) }
+                    .accessibilityIdentifier("guideSave")
+            }
+            Text("買い物").font(.body)
+            Picker("時刻", selection: $isTimeless) {
+                Text("時刻あり").tag(false)
+                Text("時刻なし").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .overlay {
+                // 右半分の「時刻なし」のまん中に出す
+                HStack(spacing: 0) {
+                    Color.clear
+                    Color.clear.overlay { FingerHint(isShown: lesson == .timeless) }
+                }
+                .allowsHitTesting(false)
+            }
+            .onChange(of: isTimeless) { go(isTimeless ? .save : .timeless) }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
+        .padding(.bottom, 16)
+        .card(24)
+    }
+
+    private var task: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("やること（時刻なし）").font(.footnote.weight(.semibold)).foregroundStyle(Palette.secondary).padding(.leading, 4)
+            HStack(spacing: 12) {
+                StrikeText(text: "買い物", isStruck: isDone)
+                Spacer(minLength: 0)
+                DoneMark(title: "見本の買い物", isDone: isDone) {
+                    isDone.toggle()
+                    guard lesson == .check else { return }
+                    go(.done)
+                    onDone()
+                }
+                .overlay { FingerHint(isShown: lesson == .check) }
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 6)
+            .frame(minHeight: 56)
+            .card()
+            Text("「やること」は、1日が終わる時刻には入りません。").font(.footnote).foregroundStyle(Palette.secondary).padding(.leading, 4)
+        }
+    }
+
+    private func go(_ new: Lesson) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { lesson = new }
+    }
+}
+
+/// 今週のタスクに、しるしを付ける。数字を押しても、つないだ予定を終わりにしても付く。
+private struct WeekTaskDemo: View {
+    private static let count = 5
+
+    let onDone: () -> Void
+    @Environment(\.reducesMotion) private var reduceMotion
+    /// 数字を押して付けた分
+    @State private var checked = 2
+    @State private var isPlanDone = false
+    @State private var hasTapped = false
+    @State private var hasFinished = false
+
+    private var filled: Int { min(Self.count, checked + (isPlanDone ? 1 : 0)) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            TryLine(isDone: hasTapped && hasFinished,
+                    before: hasTapped ? "つぎは、下の予定の丸を押してみてください" : "あいている数字を押してみてください",
+                    after: "できました。予定が終わると、しるしも付きます")
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Circle().fill(LabelTint.blue.color).frame(width: 10, height: 10)
+                    Text("英単語").font(.headline)
+                    Spacer(minLength: 0)
+                    Text("\(filled) / \(Self.count)").font(.subheadline.monospacedDigit()).foregroundStyle(Palette.secondary)
+                        .accessibilityIdentifier("guideWeekCount")
+                }
+                HStack(spacing: 4) { ForEach(0..<Self.count, id: \.self) { box($0) } }
+            }
+            .padding(16)
+            .card(24)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("今日の予定").font(.footnote.weight(.semibold)).foregroundStyle(Palette.secondary).padding(.leading, 4)
+                HStack(spacing: 12) {
+                    Text("16:00").font(.subheadline.monospacedDigit()).foregroundStyle(Palette.secondary)
+                        .frame(width: 48, alignment: .leading)
+                    StrikeText(text: "英単語", isStruck: isPlanDone)
+                    Spacer(minLength: 0)
+                    DoneMark(title: "見本の英単語", isDone: isPlanDone) {
+                        change { isPlanDone.toggle() }
+                        hasFinished = true
+                    }
+                    .overlay { FingerHint(isShown: hasTapped && !hasFinished) }
+                }
+                .padding(.leading, 16)
+                .padding(.trailing, 6)
+                .frame(minHeight: 56)
+                .card()
+            }
+            Text("予定を開いて「今週のタスク」をえらんでおくと、自動で付きます。「ふりかえり」の「日」「週」「月」では、予定と実際のちがいも見られます。")
+                .font(.footnote).foregroundStyle(Palette.secondary)
+        }
+        .sensoryFeedback(.success, trigger: filled) { $1 > $0 }
+        .onChange(of: hasTapped && hasFinished) { _, isDone in if isDone { onDone() } }
+    }
+
+    private func box(_ index: Int) -> some View {
+        let isDone = index < filled
+        // 今日の予定で付くしるしは、青い枠にする
+        let isWaiting = !isPlanDone && index == filled
+        return Button {
+            // 本物と同じように、付いているものを押すと1つ減る
+            change { checked = max(0, checked + (isDone ? -1 : 1)) }
+            if !isDone { hasTapped = true }
+        } label: {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10).fill(isDone ? Palette.actual : Palette.fill)
+                if isWaiting { RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.actualBright, lineWidth: 2) }
+                if isDone {
+                    Image(systemName: "checkmark").font(.subheadline.bold()).foregroundStyle(.white)
+                } else {
+                    Text("\(index + 1)").font(.footnote.monospacedDigit()).foregroundStyle(Palette.secondary)
+                }
+            }
+            .frame(width: 40, height: 40)
+            .frame(width: 44, height: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .overlay { FingerHint(isShown: !hasTapped && index == filled) }
+        .accessibilityLabel("英単語の\(index + 1)つめ")
+        .accessibilityAddTraits(isDone ? .isSelected : [])
+        .accessibilityIdentifier("guideBox-\(index + 1)")
+    }
+
+    private func change(_ action: () -> Void) {
+        withAnimation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.6), action)
     }
 }
 

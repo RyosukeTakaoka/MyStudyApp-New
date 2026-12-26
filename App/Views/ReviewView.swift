@@ -72,11 +72,27 @@ private struct DayReview: View {
     }
 }
 
+/// 朝のまとめで、上から順に出てくる動き。はじめから true の時は動かない。
+private struct Entrance: ViewModifier {
+    let isShown: Bool
+    let order: Int
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(isShown ? 1 : 0)
+            .offset(y: isShown ? 0 : 20)
+            .animation(.timingCurve(0.34, 1.4, 0.64, 1, duration: 0.5).delay(0.3 + 0.1 * Double(order)), value: isShown)
+    }
+}
+
 /// 1日ぶんのまとめ。「ふりかえり」の日と、まとめのシートで同じものを使う。
 struct DaySummaryView: View {
     let day: Date
     /// 24時間の円と、記録の一覧も出す
     var isFull = false
+    /// できた割合を、回る大きな数字で出す
+    var hasBigPercent = false
+    var isShown = true
     @Environment(AppModel.self) private var app
     @State private var editor: EditorTarget?
 
@@ -86,17 +102,24 @@ struct DaySummaryView: View {
             let blocks = app.store.blocks(on: day)
             let stats = app.store.stats(blocks, now: now)
             VStack(alignment: .leading, spacing: 24) {
-                if let percent = stats.percent {
+                if let percent = stats.percent, hasBigPercent {
+                    VStack(alignment: .leading, spacing: 4) {
+                        RollingText(text: "\(percent)%", isRolled: isShown, symbolColor: Palette.actualBright)
+                        Text("予定のうち、できました").font(.headline)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("予定の\(percent)%を、実際にできました")
+                } else if let percent = stats.percent {
                     Text("予定の \(Text("\(percent)%").foregroundStyle(Palette.actualText)) を\n\(Cal.isSameDay(day, now) ? "ここまでに" : "実際に")できました")
                         .font(.title2.bold().monospacedDigit())
                 } else {
                     Text(blocks.isEmpty ? "この日の予定はありません" : "記録はまだありません").font(.title2.bold())
                 }
                 if stats.planned > 0 || stats.actual > 0 { figures(blocks, stats: stats, now: now) }
-                LabelTotals(blocks: blocks, now: now)
+                LabelTotals(blocks: blocks, now: now, isShown: isShown).modifier(Entrance(isShown: isShown, order: 5))
                 if isFull, !blocks.isEmpty { DayRing(day: day, blocks: blocks) }
-                if !blocks.isEmpty { list(blocks.timed + blocks.tasks) }
-                NoteCard(day: day).id(day)
+                if !blocks.isEmpty { list(blocks.timed + blocks.tasks).modifier(Entrance(isShown: isShown, order: 6)) }
+                NoteCard(day: day).id(day).modifier(Entrance(isShown: isShown, order: 7))
                 if isFull { SessionList(blocks: blocks, now: now) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -111,13 +134,13 @@ struct DaySummaryView: View {
         let idle = IdleMath.idle(plans: focus.timed.filter { !($0.isDone && $0.sessions.isEmpty) }.map { ($0.start, $0.end) }, sessions: sessions, until: now)
         return VStack(spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
-                FigureCard(title: "ここまでの予定", value: Fmt.duration(stats.planned))
-                FigureCard(title: "集中した時間", value: Fmt.duration(app.focusTime(on: day, now: now)))
+                FigureCard(title: "ここまでの予定", value: Fmt.duration(stats.planned)).modifier(Entrance(isShown: isShown, order: 1))
+                FigureCard(title: "集中した時間", value: Fmt.duration(app.focusTime(on: day, now: now))).modifier(Entrance(isShown: isShown, order: 2))
             }
             HStack(alignment: .top, spacing: 12) {
                 FigureCard(title: "のびた", value: stats.over >= 60 ? Fmt.over(stats.over) : "なし",
-                           color: stats.over >= 60 ? Palette.over : .primary)
-                FigureCard(title: "予定の中で止まっていた", value: idle >= 60 ? Fmt.duration(idle) : "なし")
+                           color: stats.over >= 60 ? Palette.over : .primary).modifier(Entrance(isShown: isShown, order: 3))
+                FigureCard(title: "予定の中で止まっていた", value: idle >= 60 ? Fmt.duration(idle) : "なし").modifier(Entrance(isShown: isShown, order: 4))
             }
         }
     }
@@ -246,6 +269,11 @@ struct FigureCard: View {
 struct SummarySheet: View {
     let target: SummaryTarget
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.reducesMotion) private var reduceMotion
+    @State private var isShown = false
+
+    /// 動くのは、朝に自動で出た時だけ
+    private var playsMotion: Bool { target.isMorning && !reduceMotion }
 
     var body: some View {
         ScrollView {
@@ -254,7 +282,7 @@ struct SummarySheet: View {
                     Text(Fmt.dayWithWeekday(target.day)).font(.subheadline).foregroundStyle(Palette.secondary)
                     Text(target.isMorning ? "きのうのまとめ" : "1日のまとめ").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                 }
-                DaySummaryView(day: target.day)
+                DaySummaryView(day: target.day, hasBigPercent: target.isMorning, isShown: isShown || !playsMotion)
             }
             .frame(maxWidth: 520)
             .padding(.horizontal, 16)
@@ -272,6 +300,12 @@ struct SummarySheet: View {
         }
         .background(Palette.background)
         .presentationDragIndicator(.visible)
+        .sensoryFeedback(.success, trigger: isShown)
+        .task {
+            // シートが上がりきるころに始める
+            guard playsMotion, (try? await Task.sleep(for: .seconds(0.35))) != nil else { return }
+            isShown = true
+        }
     }
 }
 

@@ -47,10 +47,12 @@ final class AppModel {
     /// 開いているシート（設定・予定の編集）の数
     var openSheets = 0
 
-    // 開いた時だけの動き。アプリを起動しなおすまで、2度目は出さない。
+    // 開いた時だけの動き。その日のうちは、アプリを起動しなおすまで2度目は出さない。
     var isRevealFinished = false
     var didPlayToday = false
     var didPlayPlanActual = false
+    /// 最後にアプリを開いた時刻
+    @ObservationIgnored private var lastOpened = AppClock.now
 
     /// 本体。ボタンのために画面なしで起動された時も、アプリの始まりと同時に作る。
     static let main = AppModel()
@@ -402,6 +404,32 @@ final class AppModel {
         isRevealFinished && settings.didOnboard && timerBlock == nil && !isShowingWrap && !isShowingGuide && summary == nil && openSheets == 0
     }
 
+    /// これから出す「きのうのまとめ」の日
+    private var morningDay: Date? {
+        MorningSummary.dayToShow(last: settings.lastMorningDay, now: AppClock.now) { !store.blocks(on: $0).isEmpty }
+    }
+
+    enum TodayOpening { case logo, morning, ready }
+
+    /// 「今日」の最初の動きを、いつ見せるか。「きのうのまとめ」の裏で終わらないように、閉じるまで待つ。
+    var todayOpening: TodayOpening {
+        guard isRevealFinished else { return .logo }
+        guard !didPlayToday, settings.didSeeGuide else { return .ready }
+        return summary?.isMorning == true || (summary == nil && morningDay != nil) ? .morning : .ready
+    }
+
+    /// 裏に残したまま次の日になっていたら、起動した時と同じ動きをもう一度見せる。見せる時は true。
+    func reopenForNewDay(reduceMotion: Bool) -> Bool {
+        let now = AppClock.now
+        let isNewDay = MorningSummary.isNewDay(since: lastOpened, now: now)
+        lastOpened = now
+        guard isNewDay, !reduceMotion, sample == nil, isReadyForWelcome else { return false }
+        tab = .today
+        didPlayToday = false
+        isRevealFinished = false
+        return true
+    }
+
     /// 開いた時に自動で出すもの。はじめての人には使い方、2日目からは前の日のまとめ。
     func showWelcomeIfNeeded() {
         guard isReadyForWelcome else { return }
@@ -409,10 +437,9 @@ final class AppModel {
             isShowingGuide = true
             return
         }
-        let now = AppClock.now
-        let day = MorningSummary.dayToShow(last: settings.lastMorningDay, now: now) { !store.blocks(on: $0).isEmpty }
-        settings.lastMorningDay = MorningSummary.logicalDay(now)
-        if let day { summary = SummaryTarget(day: day, isMorning: true) }
+        // 先にまとめを出してから「見た」にする。「今日」の動きが、その間に始まらないようにするため。
+        if let day = morningDay { summary = SummaryTarget(day: day, isMorning: true) }
+        settings.lastMorningDay = MorningSummary.logicalDay(AppClock.now)
     }
 
     // MARK: カレンダー

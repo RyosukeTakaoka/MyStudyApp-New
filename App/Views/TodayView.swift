@@ -43,15 +43,18 @@ private struct TodayMain: View {
                 .id(day)
             }
         }
-        .onChange(of: app.isRevealFinished, initial: true) { _, finished in
-            guard finished, !isShown else { return }
-            // 動くのはアプリを開いた最初の1回だけ
-            if app.didPlayToday || reduceMotion {
-                isShown = true
-            } else {
-                app.didPlayToday = true
-                DispatchQueue.main.async { isShown = true }
+        .onChange(of: app.todayOpening, initial: true) { old, new in
+            switch new {
+            case .logo: hide()
+            case .morning: if reduceMotion { isShown = true }
+            // まとめのシートが下がるのを、少しだけ待つ
+            case .ready: show(after: old == .morning ? 0.4 : 0)
             }
+        }
+        // まとめが何かの理由で出なかった時も、「今日」をかくしたままにしない
+        .task(id: app.isRevealFinished) {
+            guard app.isRevealFinished, (try? await Task.sleep(for: .seconds(4))) != nil, app.summary == nil else { return }
+            show()
         }
         .sheet(item: $editor) { BlockEditor(target: $0) }
         .sheet(isPresented: $isShowingGoal) { GoalSheet() }
@@ -97,6 +100,26 @@ private struct TodayMain: View {
         .padding(.bottom, 4)
     }
 
+    // MARK: 開いた時の動き
+
+    /// 動くのは、その日にアプリを開いた最初の1回だけ
+    private func show(after delay: Double = 0) {
+        guard !isShown else { return }
+        if app.didPlayToday || reduceMotion {
+            isShown = true
+        } else {
+            app.didPlayToday = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { isShown = true }
+        }
+    }
+
+    /// ロゴの裏で、動く前の形にもどす
+    private func hide() {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { isShown = false }
+    }
+
     // MARK: 終わる時刻
 
     @ViewBuilder
@@ -112,6 +135,9 @@ private struct TodayMain: View {
                         .accessibilityIdentifier("focusTime")
                 }
                 RollingText(text: Fmt.time(end), isRolled: isShown, symbolColor: Palette.actualBright)
+                    // まとめの裏で待っている間は、回る前の数字を見せない
+                    .opacity(isShown ? 1 : 0)
+                    .animation(opening(.easeOut(duration: 0.2), delay: 0), value: isShown)
                     .accessibilityIdentifier("endTime")
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) { ending(end, now: now) }

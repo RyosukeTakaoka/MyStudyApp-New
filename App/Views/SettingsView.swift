@@ -1,95 +1,28 @@
 import SwiftUI
 
-/// 設定のタブ。1行に1つのことだけを書いて、いまの値を右に出し、くわしいことは次の画面で決める。
+/// 設定のタブ。最初の画面は入口だけにして、中身は次の画面でまとめて見せる。絵の色は1色にそろえる。
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        @Bindable var settings = app.settings
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
-                    if app.mode != .sample {
-                        SettingsGroup(footer: app.account.isSignedIn ? nil : "ログインすると、iPhoneとiPadで同じ予定を使えます。しなくても使えます。") {
-                            link("person.fill", .blue, app.account.isSignedIn ? (app.account.name ?? "\(app.account.methodLabel)でログイン中") : "ログインしていません",
-                                 app.account.isSignedIn ? SyncStatus.text(app) : "この端末だけに保存しています") { AccountView() }
+                    SettingsGroup {
+                        if app.mode != .sample {
+                            SettingsLink("person.crop.circle", "アカウント", accountDetail) { AccountView() }
                                 .accessibilityIdentifier("accountLink")
                         }
-                    }
-                    SettingsGroup("予定") {
-                        link("moon.fill", .navy, "目標", "1日を終えたい時刻と、集中したい時間", value: Fmt.time(settings.goal(on: AppClock.now))) {
-                            SettingsPage("目標") {
-                                GoalFields()
-                                Text("終えたい時刻より遅くなりそうな時は、「今日」の終わる時刻がオレンジになります。「集中した時間」には、食事・移動・休み・生活・睡眠は入りません。")
-                                    .font(.footnote).foregroundStyle(Palette.secondary)
-                            }
-                        }
-                        .accessibilityIdentifier("goalLink")
+                        SettingsLink("checklist", "予定", app.mode == .sample ? "目標、色とラベル" : "目標、カレンダー、色とラベル") { PlanSettings() }
+                            .accessibilityIdentifier("planLink")
                         if app.mode != .sample {
-                            link("calendar", .red, "カレンダー", "iPhoneの予定を、このアプリにも入れる", value: settings.calendarSummary) {
-                                SettingsPage("") { CalendarChoicePage() }
-                            }
-                            .accessibilityIdentifier("calendarLink")
+                            SettingsLink("bell", "AIと通知", "AIとつなぐ、通知とロック画面") { AINoticeSettings() }
+                                .accessibilityIdentifier("aiNoticeLink")
                         }
-                        link("tag.fill", .green, "色とラベル", "予定の名前から、自動で付きます") { LabelListView() }
-                            .accessibilityIdentifier("labelLink")
-                    }
-                    if app.mode != .sample {
-                        SettingsGroup("AIと通知") {
-                            link("sparkles", .purple, "AIとつなぐ", "予定を立ててもらい、実績を読んでもらう", value: app.aiSummary) {
-                                SettingsPage("AIとつなぐ") {
-                                    Text("ふだん使っているAIをえらぶと、つなぎ方が下に出ます。つなぐと、AIが立てた予定がこのアプリに届きます。")
-                                        .font(.subheadline).foregroundStyle(Palette.secondary)
-                                    AIChoiceList(selection: $settings.aiChoice)
-                                    if app.connector.account != nil || (settings.aiChoice ?? .later) != .later { ConnectorCard() }
-                                    if app.connector.account != nil {
-                                        Text("AIにたのむ時の文").font(.headline)
-                                        FirstWords()
-                                    }
-                                }
-                            }
-                            .accessibilityIdentifier("aiLink")
-                            link("bell.fill", .brown, "通知とロック画面", "予定が始まる時や、のびた時に知らせる", value: settings.notificationsOn ? "オン" : "オフ") {
-                                SettingsPage("通知とロック画面") { FeatureSwitches().card() }
-                            }
-                            .accessibilityIdentifier("noticeLink")
-                        }
-                    }
-                    SettingsGroup("画面", footer: "iPhoneの設定で「視差効果を減らす」をオンにしている時は、ここがオフでも動きが少なくなります。") {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("明るさ")
-                            Picker("明るさ", selection: $settings.appearance) {
-                                ForEach(Appearance.allCases) { Text($0.label).tag($0) }
-                            }
-                            .pickerStyle(.segmented)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                        Toggle(isOn: $settings.reducesMotion) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("視差効果を減らす")
-                                Text("画面の動きを少なくします").font(.footnote).foregroundStyle(Palette.secondary)
-                            }
-                        }
-                        .tint(Palette.actual)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                        .accessibilityIdentifier("reducesMotion")
-                    }
-                    SettingsGroup("困った時は") {
-                        Button { app.isShowingGuide = true } label: {
-                            SettingsRow(symbol: "questionmark", tint: .teal, title: "使い方", detail: "動かしながら、もう一度見る")
-                        }
-                        .buttonStyle(.plain)
-                        if app.mode != .sample {
-                            Button { app.openSample() } label: {
-                                SettingsRow(symbol: "eye.fill", tint: .olive, title: "見本でためす", detail: "見本の予定を出します。自分の予定は変わりません")
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("openSample")
-                        }
-                        link("hand.raised.fill", .gray, "プライバシーポリシー", "何を、どこに保存するか") { PrivacyView() }
-                            .accessibilityIdentifier("privacyLink")
+                        SettingsLink("iphone", "画面", "明るさ、動きの量") { ScreenSettings() }
+                            .accessibilityIdentifier("screenLink")
+                        SettingsLink("questionmark.circle", "困った時は", "使い方、見本、プライバシー") { HelpSettings() }
+                            .accessibilityIdentifier("helpLink")
                     }
                     Text("バージョン \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")（\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")）")
                         .font(.footnote).foregroundStyle(Palette.secondary)
@@ -104,9 +37,152 @@ struct SettingsView: View {
         }
     }
 
-    private func link(_ symbol: String, _ tint: LabelTint, _ title: String, _ detail: String, value: String? = nil, @ViewBuilder to destination: () -> some View) -> some View {
-        NavigationLink(destination: destination) { SettingsRow(symbol: symbol, tint: tint, title: title, detail: detail, value: value) }
-            .buttonStyle(.plain)
+    /// ふだんは名前だけ。同期に困っている時は、ここで気づけるようにする。
+    private var accountDetail: String {
+        guard app.account.isSignedIn else { return "ログインしていません" }
+        if app.account.needsLoginAgain || app.sync.status == .failed { return SyncStatus.text(app) }
+        return app.account.name ?? "\(app.account.methodLabel)でログイン中"
+    }
+}
+
+// MARK: - 入口をひらいた先
+
+private struct PlanSettings: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        SettingsPage("予定") {
+            SettingsGroup {
+                SettingsLink("moon", "目標", "1日を終えたい時刻と、集中したい時間", value: Fmt.time(app.settings.goal(on: AppClock.now))) {
+                    SettingsPage("目標", "まわしてえらびます。") {
+                        GoalFields()
+                        Text("「集中した時間」には、食事・移動・休み・生活・睡眠は入りません。").font(.footnote).foregroundStyle(Palette.secondary)
+                    }
+                }
+                .accessibilityIdentifier("goalLink")
+                if app.mode != .sample {
+                    SettingsLink("calendar", "カレンダー", "iPhoneの予定を、このアプリにも入れる", value: app.settings.calendarSummary) {
+                        SettingsPage("カレンダーの予定", "iPhoneのカレンダーの予定を、このアプリにも入れますか？") { CalendarChoiceList() }
+                    }
+                    .accessibilityIdentifier("calendarLink")
+                }
+                SettingsLink("tag", "色とラベル", "予定の名前から、自動で付きます") { LabelListView() }
+                    .accessibilityIdentifier("labelLink")
+            }
+        }
+    }
+}
+
+private struct AINoticeSettings: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        @Bindable var settings = app.settings
+        SettingsPage("AIと通知") {
+            SettingsGroup {
+                SettingsLink("sparkles", "AIとつなぐ", "予定を立ててもらい、実績を読んでもらう", value: app.aiSummary) {
+                    SettingsPage("AIとつなぐ", "ふだん使っているAIが立てた予定を、このアプリで受け取れます。") {
+                        AIPictures()
+                        AIChoiceList(selection: $settings.aiChoice)
+                        if app.connector.account != nil || (settings.aiChoice ?? .later) != .later { ConnectorCard() }
+                        if app.connector.account != nil {
+                            Text("AIにたのむ時の文").font(.headline)
+                            FirstWords()
+                        }
+                    }
+                }
+                .accessibilityIdentifier("aiLink")
+                SettingsLink("bell", "通知とロック画面", "予定が始まる時や、のびた時に知らせる", value: settings.notificationsOn ? "オン" : "オフ") {
+                    SettingsPage("通知とロック画面", "使うものをえらびます。") { FeatureSwitches() }
+                }
+                .accessibilityIdentifier("noticeLink")
+            }
+        }
+    }
+}
+
+private struct ScreenSettings: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        @Bindable var settings = app.settings
+        SettingsPage("画面", "明るさをえらびます。") {
+            PicturePair {
+                option(.light, .light)
+                option(.dark, .dark)
+            }
+            SettingsGroup(footer: "iPhoneの設定で「視差効果を減らす」をオンにしている時は、ここがオフでも動きが少なくなります。") {
+                // 自動をやめた時は、いま見えている明るさのままにする
+                toggle("自動", "iPhoneの明るさに合わせて変わります", Binding(
+                    get: { settings.appearance == .system },
+                    set: { settings.appearance = $0 ? .system : colorScheme == .dark ? .dark : .light }
+                ))
+                .accessibilityIdentifier("appearanceAuto")
+                toggle("視差効果を減らす", "画面の動きを少なくします", $settings.reducesMotion)
+                    .accessibilityIdentifier("reducesMotion")
+            }
+        }
+    }
+
+    private func option(_ appearance: Appearance, _ scheme: ColorScheme) -> some View {
+        PictureCard(title: appearance.label, isChosen: colorScheme == scheme) { app.settings.appearance = appearance } picture: {
+            TodayPicture().environment(\.colorScheme, scheme)
+        }
+        .accessibilityIdentifier("appearance-\(appearance.rawValue)")
+    }
+
+    private func toggle(_ title: String, _ detail: String, _ isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(detail).font(.footnote).foregroundStyle(Palette.secondary)
+            }
+        }
+        .tint(Palette.actual)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+}
+
+private struct HelpSettings: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        SettingsPage("困った時は") {
+            SettingsGroup {
+                Button { app.isShowingGuide = true } label: {
+                    SettingsRow(symbol: "hand.tap", title: "使い方", detail: "動かしながら、もう一度見る")
+                }
+                .buttonStyle(.plain)
+                if app.mode != .sample {
+                    Button { app.openSample() } label: {
+                        SettingsRow(symbol: "eye", title: "見本でためす", detail: "見本の予定を出します。自分の予定は変わりません")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("openSample")
+                }
+                SettingsLink("lock", "プライバシーポリシー", "何を、どこに保存するか") { PrivacyView() }
+                    .accessibilityIdentifier("privacyLink")
+            }
+        }
+    }
+}
+
+// MARK: - 部品
+
+/// 押すと次の画面をひらく行
+private struct SettingsLink<Destination: View>: View {
+    let row: SettingsRow
+    let destination: Destination
+
+    init(_ symbol: String, _ title: String, _ detail: String, value: String? = nil, @ViewBuilder to destination: () -> Destination) {
+        row = SettingsRow(symbol: symbol, title: title, detail: detail, value: value)
+        self.destination = destination()
+    }
+
+    var body: some View {
+        NavigationLink { destination } label: { row }.buttonStyle(.plain)
     }
 }
 
@@ -142,10 +218,9 @@ struct SettingsGroup<Content: View>: View {
     }
 }
 
-/// 設定の1行。左に絵、まん中に名前と説明、右にいまの値。
+/// 設定の1行。左に1色の絵、まん中に名前と説明、右にいまの値。
 struct SettingsRow: View {
     let symbol: String
-    let tint: LabelTint
     let title: String
     var detail: String?
     var value: String?
@@ -154,10 +229,9 @@ struct SettingsRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: symbol)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 30, height: 30)
-                .background(tint.solid, in: .rect(cornerRadius: 8))
+                .symbolRenderingMode(.monochrome)
+                .font(.system(size: 21))
+                .frame(width: 32, height: 32)
                 .accessibilityHidden(true)
             // 文字を大きくしている人には、値を下に出す
             let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
@@ -173,33 +247,39 @@ struct SettingsRow: View {
             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Palette.planDash).accessibilityHidden(true)
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .frame(minHeight: 56)
+        .padding(.vertical, 12)
+        .frame(minHeight: 60)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
 }
 
-/// 設定から開く画面のわく
+/// 設定から開く画面のわく。大きな見出しと、短い説明が上に付く。
 private struct SettingsPage<Content: View>: View {
     let title: String
+    let text: String
     @ViewBuilder var content: Content
 
-    init(_ title: String, @ViewBuilder content: () -> Content) {
+    init(_ title: String, _ text: String = "", @ViewBuilder content: () -> Content) {
         self.title = title
+        self.text = text
         self.content = content()
     }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) { content }
-                .frame(maxWidth: 640, alignment: .leading)
-                .padding(16)
-                .frame(maxWidth: .infinity)
+            PageLayout(title: title, text: text) {
+                VStack(alignment: .leading, spacing: 16) { content }
+            }
+            .frame(maxWidth: 640, alignment: .leading)
+            .padding(16)
+            .frame(maxWidth: .infinity)
         }
         .background(Palette.background)
+        // 見出しは下に大きく出すので、上の細い見出しは見せない
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) } }
     }
 }
 
@@ -236,9 +316,18 @@ struct AccountView: View {
     @State private var message: String?
 
     var body: some View {
-        ScrollView {
+        SettingsPage("アカウント") {
             VStack(alignment: .leading, spacing: 24) {
                 if app.account.isSignedIn {
+                    // 同じアカウントの端末どうしで、同じ中身になる
+                    HStack(spacing: 16) {
+                        Image(systemName: "iphone")
+                        Image(systemName: "arrow.left.arrow.right").font(.title2).foregroundStyle(Palette.secondary)
+                        Image(systemName: "ipad.landscape")
+                    }
+                    .font(.system(size: 44, weight: .light))
+                    .frame(maxWidth: .infinity)
+                    .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(app.account.name ?? "名前なし").font(.title2.bold())
                         Text("\(app.account.methodLabel)でログイン中").font(.subheadline).foregroundStyle(Palette.secondary)
@@ -276,11 +365,7 @@ struct AccountView: View {
                 .padding(16)
                 .card()
             }
-            .padding(16)
         }
-        .background(Palette.background)
-        .navigationTitle("アカウント")
-        .navigationBarTitleDisplayMode(.inline)
         .alert("すべて削除しますか？", isPresented: $isConfirming) {
             Button("削除する", role: .destructive) { delete() }
             Button("やめる", role: .cancel) {}

@@ -22,6 +22,20 @@ final class MainFlowUITests: XCTestCase {
         if tab.waitForExistence(timeout: 3) { tab.tap() } else { app.descendants(matching: .any)[name].firstMatch.tap() }
     }
 
+    /// 設定の行を、見える所まで動かしてから押す
+    private func openRow(_ id: String, _ app: XCUIApplication) {
+        let row = app.buttons[id]
+        XCTAssertTrue(row.waitForExistence(timeout: 10), id)
+        for _ in 0..<8 where !row.isHittable || row.frame.maxY > app.frame.height - 110 { app.swipeUp() }
+        row.tap()
+        sleep(1)
+    }
+
+    private func goBack(_ app: XCUIApplication) {
+        app.navigationBars.buttons.firstMatch.tap()
+        sleep(1)
+    }
+
     private func snapshot(_ name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
@@ -152,6 +166,44 @@ final class MainFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["done-見本"].isSelected)
         snapshot("guide2")
 
+        // 時刻なしのやることを足して、終わりにする
+        app.buttons["guideNext"].tap()
+        XCTAssertTrue(app.staticTexts["予定とやることを足す"].waitForExistence(timeout: 5))
+        sleep(1)
+        XCTAssertFalse(next.isEnabled)
+        app.buttons["guideAdd"].tap()
+        let save = app.buttons["guideSave"]
+        XCTAssertTrue(save.waitForExistence(timeout: 3))
+        sleep(1)
+        XCTAssertFalse(save.isEnabled)
+        snapshot("guideAdd1")
+        app.buttons["時刻なし"].firstMatch.tap()
+        sleep(1)
+        save.tap()
+        let errand = app.buttons["done-見本の買い物"]
+        XCTAssertTrue(errand.waitForExistence(timeout: 3))
+        sleep(1)
+        XCTAssertFalse(next.isEnabled)
+        errand.tap()
+        sleep(1)
+        XCTAssertTrue(errand.isSelected)
+        XCTAssertTrue(next.isEnabled)
+        snapshot("guideAdd2")
+
+        // 今週のタスクは、数字を押しても、予定を終わりにしても、しるしが付く
+        app.buttons["guideNext"].tap()
+        XCTAssertTrue(app.staticTexts["週に何回かは、タスクに"].waitForExistence(timeout: 5))
+        sleep(1)
+        snapshot("guideWeek1")
+        app.buttons["guideBox-3"].tap()
+        XCTAssertEqual(app.staticTexts["guideWeekCount"].label, "3 / 5")
+        XCTAssertFalse(next.isEnabled)
+        app.buttons["done-見本の英単語"].tap()
+        sleep(1)
+        XCTAssertEqual(app.staticTexts["guideWeekCount"].label, "4 / 5")
+        XCTAssertTrue(next.isEnabled)
+        snapshot("guideWeek2")
+
         app.buttons["guideNext"].tap()
         XCTAssertTrue(app.staticTexts["おくれたら、ずらす"].waitForExistence(timeout: 5))
         sleep(1)
@@ -178,8 +230,8 @@ final class MainFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["何ができるアプリ？"].waitForExistence(timeout: 5))
         sleep(1)
         snapshot("guide0")
-        // 説明の3つの場面のあと、4ページをすぎると「予定をつなぐ」
-        for _ in 0..<7 { app.buttons["guideNext"].tap(); usleep(700_000) }
+        // 説明の3つの場面のあと、6ページをすぎると「予定をつなぐ」
+        for _ in 0..<9 { app.buttons["guideNext"].tap(); usleep(700_000) }
         XCTAssertTrue(app.staticTexts["予定をつなぐ"].waitForExistence(timeout: 5))
         sleep(1)
         snapshot("guide5")
@@ -214,10 +266,31 @@ final class MainFlowUITests: XCTestCase {
         XCTAssertFalse(mark.isSelected)
     }
 
+    /// 裏に残したまま次の朝に開くと、ロゴの動き → きのうのまとめ → 「今日」の順に出る
+    func testOpeningPlaysAgainTheNextMorning() {
+        let app = launch("nextday", now: "8:00")
+        XCTAssertTrue(app.descendants(matching: .any)["endTime"].firstMatch.waitForExistence(timeout: 12))
+        sleep(4)
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+        app.activate()
+        usleep(400_000)
+        snapshot("nextdayLogo")
+        XCTAssertTrue(app.staticTexts["きのうのまとめ"].waitForExistence(timeout: 8))
+        sleep(3)
+        app.buttons["今日をはじめる"].tap()
+        sleep(1)
+        snapshot("nextdayToday1")
+        sleep(3)
+        snapshot("nextdayToday2")
+        XCTAssertTrue(app.descendants(matching: .any)["endTime"].firstMatch.isHittable)
+    }
+
     func testMorningSummaryOpensAndReturnsToToday() {
         let app = launch("morning", now: "8:00")
         XCTAssertTrue(app.staticTexts["きのうのまとめ"].waitForExistence(timeout: 12))
-        sleep(1)
+        snapshot("morningStart")
+        sleep(3)
         snapshot("morning")
         app.buttons["今日をはじめる"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["endTime"].firstMatch.waitForExistence(timeout: 5))
@@ -431,35 +504,39 @@ final class MainFlowUITests: XCTestCase {
     /// 設定から見本でためして、元の画面にもどる
     func testTryingTheSampleWithoutLoggingIn() {
         let app = launch("settings")
-        let open = app.buttons["openSample"]
-        XCTAssertTrue(app.switches["reducesMotion"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["helpLink"].waitForExistence(timeout: 10))
         sleep(3)
-        for _ in 0..<8 where !open.isHittable || open.frame.maxY > app.frame.height - 110 { app.swipeUp() }
-        open.tap()
+        openRow("helpLink", app)
+        openRow("openSample", app)
         let close = app.buttons["closeSample"]
         XCTAssertTrue(close.waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any)["endTime"].firstMatch.waitForExistence(timeout: 5))
         sleep(1)
         snapshot("sample")
         openTab("設定", app)
-        XCTAssertTrue(app.switches["reducesMotion"].waitForExistence(timeout: 5))
+        // 見本では、アカウントとAIは出さない
+        XCTAssertTrue(app.buttons["screenLink"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["accountLink"].exists)
+        XCTAssertFalse(app.buttons["aiNoticeLink"].exists)
         close.tap()
         XCTAssertTrue(close.waitForNonExistence(timeout: 5))
     }
 
     func testSettingsReduceMotionAndPrivacy() {
         let app = launch("settings")
-        let motion = app.switches["reducesMotion"]
-        XCTAssertTrue(motion.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["screenLink"].waitForExistence(timeout: 10))
         sleep(3)
+        snapshot("settings")
+        openRow("screenLink", app)
+        let motion = app.switches["reducesMotion"]
+        XCTAssertTrue(motion.waitForExistence(timeout: 5))
+        for _ in 0..<4 where motion.frame.maxY > app.frame.height - 110 { app.swipeUp() }
         motion.switches.firstMatch.tap()
         XCTAssertEqual(motion.value as? String, "1")
-        snapshot("settings")
-        let privacy = app.buttons["privacyLink"]
-        for _ in 0..<8 where !privacy.isHittable || privacy.frame.maxY > app.frame.height - 110 { app.swipeUp() }
-        snapshot("settingsBottom")
-        privacy.tap()
+        goBack(app)
+        openRow("helpLink", app)
+        snapshot("setHelp")
+        openRow("privacyLink", app)
         XCTAssertTrue(app.staticTexts["iPhoneのカレンダー"].waitForExistence(timeout: 5))
         snapshot("privacy")
     }
@@ -467,11 +544,11 @@ final class MainFlowUITests: XCTestCase {
     /// カレンダーの予定を入れるかどうかを、設定で変える
     func testCalendarCanBeTurnedOnInSettings() {
         let app = launch("settings")
-        let link = app.buttons["calendarLink"]
-        XCTAssertTrue(link.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["planLink"].waitForExistence(timeout: 10))
         sleep(3)
-        for _ in 0..<6 where !link.isHittable || link.frame.maxY > app.frame.height - 90 { app.swipeUp() }
-        link.tap()
+        openRow("planLink", app)
+        let link = app.buttons["calendarLink"]
+        openRow("calendarLink", app)
         let on = app.buttons["calendar-on"]
         XCTAssertTrue(on.waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["calendar-off"].isSelected)
@@ -501,13 +578,28 @@ final class MainFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["メニュー"].waitForExistence(timeout: 10))
         sleep(4)
         openTab("設定", app)
-        app.buttons["ライト"].tap()
+        openRow("screenLink", app)
+        let light = app.buttons["appearance-light"], dark = app.buttons["appearance-dark"], auto = app.switches["appearanceAuto"]
+        light.tap()
         sleep(1)
+        XCTAssertTrue(light.isSelected)
+        XCTAssertFalse(dark.isSelected)
+        XCTAssertEqual(auto.value as? String, "0")
         snapshot("settingsLight")
-        app.buttons["ダーク"].tap()
+        dark.tap()
         sleep(1)
+        XCTAssertTrue(dark.isSelected)
+        XCTAssertFalse(light.isSelected)
         snapshot("settingsDark")
-        app.buttons["端末に合わせる"].tap()
+        // 「自動」は、いまの明るさのままえらび直せる
+        auto.switches.firstMatch.tap()
+        sleep(1)
+        XCTAssertEqual(auto.value as? String, "1")
+        auto.switches.firstMatch.tap()
+        sleep(1)
+        XCTAssertEqual(auto.value as? String, "0")
+        XCTAssertNotEqual(light.isSelected, dark.isSelected)
+        auto.switches.firstMatch.tap()
     }
 
     func testLoginOffersGoogle() {
@@ -578,7 +670,7 @@ final class MainFlowUITests: XCTestCase {
         next.tap()
         // 使い方も、1ページずつとばせる
         XCTAssertTrue(app.staticTexts["長押しでタイマー"].waitForExistence(timeout: 8))
-        for _ in 0..<4 { skip.tap(); usleep(700_000) }
+        for _ in 0..<6 { skip.tap(); usleep(700_000) }
         XCTAssertTrue(app.staticTexts["今日の予定はまだありません"].waitForExistence(timeout: 5))
     }
 
@@ -588,7 +680,7 @@ final class MainFlowUITests: XCTestCase {
         while !app.staticTexts["設定が終わりました"].exists { skip.tap(); usleep(500_000) }
         app.buttons["onboardingNext"].tap()
         _ = app.staticTexts["長押しでタイマー"].waitForExistence(timeout: 8)
-        for _ in 0..<4 { skip.tap(); usleep(700_000) }
+        for _ in 0..<6 { skip.tap(); usleep(700_000) }
     }
 
     func testConnectorURLIsMadeCopiedAndReplaced() {
@@ -724,10 +816,24 @@ final class MainFlowUITests: XCTestCase {
         app = launch("today")
         sleep(4)
         openTab("設定", app); sleep(1); snapshot("settings")
-        for (id, name) in [("goalLink", "setGoal"), ("aiLink", "setAI"), ("noticeLink", "setNotice")] {
-            app.buttons[id].tap(); sleep(1); snapshot(name)
-            app.navigationBars.buttons.firstMatch.tap(); sleep(1)
+        for (group, groupName, pages) in [
+            ("planLink", "setPlan", [("goalLink", "setGoal"), ("labelLink", "setLabel")]),
+            ("aiNoticeLink", "setAINotice", [("aiLink", "setAI"), ("noticeLink", "setNotice")]),
+        ] {
+            openRow(group, app); snapshot(groupName)
+            for (id, name) in pages {
+                openRow(id, app); snapshot(name)
+                if id == "noticeLink" {
+                    XCTAssertTrue(app.buttons["feature-notifications"].exists)
+                    XCTAssertTrue(app.buttons["feature-lockScreen"].exists)
+                }
+                goBack(app)
+            }
+            goBack(app)
         }
+        openRow("accountLink", app); snapshot("setAccount")
+        goBack(app)
+        openRow("screenLink", app); snapshot("setScreen")
         app = launch("day", now: "12:30")
         sleep(4)
         app.descendants(matching: .any)["plan-資料づくり"].firstMatch.tap(); sleep(1); snapshot("editor")

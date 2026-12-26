@@ -1,5 +1,6 @@
 #if DEBUG
 import Foundation
+import UIKit
 
 /// 開発中の確認用。起動時の引数に `-demo` を付けた時だけ動く（App Store に出す版には入らない）。
 /// 例: -demo -screen day -now 14:12
@@ -42,6 +43,12 @@ struct DemoOptions {
         case "settings": app.tab = .settings
         case "reviewMonth": app.tab = .review; app.reviewMode = .month
         case "morning": app.settings.lastMorningDay = Cal.adding(days: -1, to: today)
+        case "nextday":
+            // 裏に回すと、時計が次の日の朝になる
+            app.settings.lastMorningDay = today
+            NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+                AppClock.offset += 24 * 3600
+            }
         case "timer": app.timerBlock = app.nextBlock()
         case "wrap": app.isShowingWrap = true
         case "timers", "widgets": for title in ["資料づくり", "ジム", "レポートの参考書をさがす"] { app.store.blocks(on: today).first { $0.title == title }.map(app.startTimer) }

@@ -62,6 +62,7 @@ struct RootView: View {
             app.sample?.followTheDay()
             app.syncCalendar()
             app.refreshLiveActivity()
+            if app.reopenForNewDay(reduceMotion: reduceMotion) { isRevealVisible = true }
             app.showWelcomeIfNeeded()
             Task {
                 await app.account.checkStillValid()

@@ -99,6 +99,13 @@ final class ScheduleEngineTests: XCTestCase {
         XCTAssertNil(show(next, at(32)), "2回目は出さない")
     }
 
+    func testOpeningMotionPlaysAgainOnTheNextDay() {
+        XCTAssertFalse(MorningSummary.isNewDay(since: at(8), now: at(23)))
+        XCTAssertFalse(MorningSummary.isNewDay(since: at(23), now: at(27, 59)), "朝4時までは前の日のつづき")
+        XCTAssertTrue(MorningSummary.isNewDay(since: at(23), now: at(28)))
+        XCTAssertTrue(MorningSummary.isNewDay(since: at(27), now: at(32)), "夜中に使ったあとの朝")
+    }
+
     func testOverlappingPlansGetTheirOwnLanes() {
         let a = slot(at(9), at(11)), b = slot(at(10), at(12)), c = slot(at(12), at(13))
         let lanes = ScheduleEngine.lanes([a, b, c])

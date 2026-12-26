@@ -20,6 +20,8 @@ struct LabelTag: View {
 struct LabelTotals: View {
     let blocks: [PlanBlock]
     let now: Date
+    /// false から true になると、帯が左からのびる
+    var isShown = true
     @Environment(AppModel.self) private var app
 
     private struct Row: Identifiable {
@@ -44,6 +46,8 @@ struct LabelTotals: View {
                 }
                 .frame(height: 12)
                 .clipShape(.rect(cornerRadius: 6))
+                .scaleEffect(x: isShown ? 1 : 0, anchor: .leading)
+                .animation(.timingCurve(0.34, 1.3, 0.64, 1, duration: 0.7).delay(1), value: isShown)
                 .accessibilityHidden(true)
                 ForEach(rows) { row in
                     HStack(spacing: 8) {
@@ -72,6 +76,13 @@ struct LabelListView: View {
 
     var body: some View {
         List {
+            Section {
+                PageLayout(title: "色とラベル", text: "予定の名前から、自動で付きます。") { LabelPicture() }
+                    // 行の丸い角で、絵の角が欠けないようにする
+                    .padding(.bottom, 24)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+            }
             Section {
                 ForEach(app.labels.custom) { label in
                     Button { editing = label } label: {
@@ -102,6 +113,8 @@ struct LabelListView: View {
         }
         .navigationTitle("色とラベル")
         .navigationBarTitleDisplayMode(.inline)
+        // 大きい題が画面の中にあるので、上のバーでは見せない
+        .toolbar { ToolbarItem(placement: .principal) { Text("").accessibilityHidden(true) } }
         .sheet(item: $editing) { LabelEditor(label: $0) }
     }
 
@@ -161,6 +174,7 @@ private struct LabelEditor: View {
             .onAppear { words = label.words.joined(separator: "、") }
         }
         .presentationDetents([.medium, .large])
+        .countsAsOpenSheet()
     }
 
     private func save() {
@@ -177,33 +191,48 @@ private struct LabelEditor: View {
 /// 終えたい時刻と、1日に集中したい時間
 struct GoalFields: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         @Bindable var settings = app.settings
-        VStack(spacing: 0) {
-            DatePicker("終えたい時刻", selection: Binding(
-                get: { Cal.time(settings.goalMinutes, on: AppClock.now) },
-                set: { settings.goalMinutes = Cal.minutes(of: $0) }
-            ), displayedComponents: .hourAndMinute)
-            .padding(.horizontal, 16)
-            .frame(minHeight: 56)
-            Palette.line.frame(height: 1)
-            stepper("集中したい時間（平日）", $settings.weekdayFocusMinutes)
-            Palette.line.frame(height: 1)
-            stepper("集中したい時間（土日）", $settings.weekendFocusMinutes)
-        }
-        .card()
-    }
-
-    private func stepper(_ title: String, _ minutes: Binding<Int>) -> some View {
-        Stepper(value: minutes, in: 30...16 * 60, step: 30) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                Text(Fmt.duration(minutes: minutes.wrappedValue)).font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(Palette.actualText)
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+        VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 12) {
+                heading("1日を終えたい時刻")
+                GoalPicker(minutes: $settings.goalMinutes).accessibilityIdentifier("goalWheel")
+                GoalPictures(minutes: settings.goalMinutes)
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                heading("1日に集中したい時間")
+                layout {
+                    wheel("平日", $settings.weekdayFocusMinutes).accessibilityIdentifier("focusWeekday")
+                    wheel("土日", $settings.weekendFocusMinutes).accessibilityIdentifier("focusWeekend")
+                }
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+    }
+
+    private func heading(_ text: String) -> some View {
+        Text(text).font(.headline).accessibilityAddTraits(.isHeader)
+    }
+
+    /// 30分ずつ回してえらぶ
+    private func wheel(_ title: String, _ minutes: Binding<Int>) -> some View {
+        VStack(spacing: 0) {
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.secondary).padding(.top, 12)
+                .accessibilityHidden(true)
+            Picker(title, selection: minutes) {
+                ForEach(Array(stride(from: 30, through: 16 * 60, by: 30)), id: \.self) {
+                    Text(Fmt.duration(minutes: $0)).font(.body.monospacedDigit()).tag($0)
+                }
+            }
+            .pickerStyle(.wheel)
+            .labelsHidden()
+            .frame(height: 132)
+            .clipped()
+        }
+        .frame(maxWidth: .infinity)
+        .card()
     }
 }
 
@@ -224,7 +253,7 @@ struct GoalSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("とじる") { dismiss() } } }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
         .countsAsOpenSheet()
     }
 }
