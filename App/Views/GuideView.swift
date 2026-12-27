@@ -484,19 +484,17 @@ private struct WeekTaskDemo: View {
 
     let onDone: () -> Void
     @Environment(\.reducesMotion) private var reduceMotion
-    /// 数字を押して付けた分
-    @State private var checked = 2
-    @State private var isPlanDone = false
+    /// 数字を1つ押す → 予定を終わりにする、の順。自動で付くことが伝わるように、その時に押すものだけを押せるようにする。
     @State private var hasTapped = false
     @State private var hasFinished = false
 
-    private var filled: Int { min(Self.count, checked + (isPlanDone ? 1 : 0)) }
+    private var filled: Int { 2 + (hasTapped ? 1 : 0) + (hasFinished ? 1 : 0) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             TryLine(isDone: hasTapped && hasFinished,
-                    before: hasTapped ? "つぎは、下の予定の丸を押してみてください" : "あいている数字を押してみてください",
-                    after: "できました。予定が終わると、しるしも付きます")
+                    before: hasTapped ? "つぎは、下の予定の丸を押してみてください" : "「3」を押してみてください",
+                    after: "予定を終えただけで、4つめも付きました")
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
                     Circle().fill(LabelTint.blue.color).frame(width: 10, height: 10)
@@ -514,11 +512,11 @@ private struct WeekTaskDemo: View {
                 HStack(spacing: 12) {
                     Text("16:00").font(.subheadline.monospacedDigit()).foregroundStyle(Palette.secondary)
                         .frame(width: 48, alignment: .leading)
-                    StrikeText(text: "英単語", isStruck: isPlanDone)
+                    StrikeText(text: "英単語", isStruck: hasFinished)
                     Spacer(minLength: 0)
-                    DoneMark(title: "見本の英単語", isDone: isPlanDone) {
-                        change { isPlanDone.toggle() }
-                        hasFinished = true
+                    DoneMark(title: "見本の英単語", isDone: hasFinished) {
+                        guard hasTapped, !hasFinished else { return }
+                        change { hasFinished = true }
                     }
                     .overlay { FingerHint(isShown: hasTapped && !hasFinished) }
                 }
@@ -526,7 +524,10 @@ private struct WeekTaskDemo: View {
                 .padding(.trailing, 6)
                 .frame(minHeight: 56)
                 .card()
+                .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Palette.actualBright, lineWidth: 2).opacity(hasTapped && !hasFinished ? 1 : 0) }
             }
+            .opacity(hasTapped ? 1 : 0.4)
+            .allowsHitTesting(hasTapped && !hasFinished)
             Text("予定を開いて「今週のタスク」をえらんでおくと、自動で付きます。「ふりかえり」の「日」「週」「月」では、予定と実際のちがいも見られます。")
                 .font(.footnote).foregroundStyle(Palette.secondary)
         }
@@ -536,16 +537,14 @@ private struct WeekTaskDemo: View {
 
     private func box(_ index: Int) -> some View {
         let isDone = index < filled
-        // 今日の予定で付くしるしは、青い枠にする
-        let isWaiting = !isPlanDone && index == filled
+        let isNext = !hasTapped && index == filled
         return Button {
-            // 本物と同じように、付いているものを押すと1つ減る
-            change { checked = max(0, checked + (isDone ? -1 : 1)) }
-            if !isDone { hasTapped = true }
+            guard isNext else { return }
+            change { hasTapped = true }
         } label: {
             ZStack {
                 RoundedRectangle(cornerRadius: 10).fill(isDone ? Palette.actual : Palette.fill)
-                if isWaiting { RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.actualBright, lineWidth: 2) }
+                if isNext { RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.actualBright, lineWidth: 2) }
                 if isDone {
                     Image(systemName: "checkmark").font(.subheadline.bold()).foregroundStyle(.white)
                 } else {
@@ -557,7 +556,8 @@ private struct WeekTaskDemo: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .overlay { FingerHint(isShown: !hasTapped && index == filled) }
+        .allowsHitTesting(isNext)
+        .overlay { FingerHint(isShown: isNext) }
         .accessibilityLabel("英単語の\(index + 1)つめ")
         .accessibilityAddTraits(isDone ? .isSelected : [])
         .accessibilityIdentifier("guideBox-\(index + 1)")

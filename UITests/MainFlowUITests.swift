@@ -43,6 +43,12 @@ final class MainFlowUITests: XCTestCase {
         add(attachment)
     }
 
+    /// 押せない所も押してみるため、場所で押す
+    private func press(_ element: XCUIElement) {
+        element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        usleep(300_000)
+    }
+
     func testDraggingAPlanMovesTheEndOfTheDay() {
         let app = launch("day", now: "12:30")
         let plan = app.descendants(matching: .any)["plan-資料づくり"].firstMatch
@@ -195,10 +201,17 @@ final class MainFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["週に何回かは、タスクに"].waitForExistence(timeout: 5))
         sleep(1)
         snapshot("guideWeek1")
-        app.buttons["guideBox-3"].tap()
+        // 押せるのは、その時に押してほしいものだけ
+        for id in ["done-見本の英単語", "guideBox-4", "guideBox-1"] { press(app.buttons[id]) }
+        XCTAssertEqual(app.staticTexts["guideWeekCount"].label, "2 / 5")
+        press(app.buttons["guideBox-3"])
+        XCTAssertEqual(app.staticTexts["guideWeekCount"].label, "3 / 5")
+        for id in ["guideBox-4", "guideBox-5", "guideBox-3"] { press(app.buttons[id]) }
         XCTAssertEqual(app.staticTexts["guideWeekCount"].label, "3 / 5")
         XCTAssertFalse(next.isEnabled)
-        app.buttons["done-見本の英単語"].tap()
+        sleep(1)
+        snapshot("guideWeek1b")
+        press(app.buttons["done-見本の英単語"])
         sleep(1)
         XCTAssertEqual(app.staticTexts["guideWeekCount"].label, "4 / 5")
         XCTAssertTrue(next.isEnabled)
