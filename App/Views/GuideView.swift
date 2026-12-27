@@ -740,13 +740,11 @@ private struct LearnDemo: View {
 
 private struct ConnectGuide: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.openURL) private var openURL
-    @State private var isDenied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 12) {
-                Text("iPhoneのカレンダー").font(.headline)
+                Text("iPhoneのカレンダーの予定も入れますか？").font(.headline)
                 Text("予定を読みこむだけで、カレンダーの中身は書きかえません。").font(.subheadline).foregroundStyle(Palette.secondary)
             }
             .padding(16)
@@ -759,7 +757,7 @@ private struct ConnectGuide: View {
                 NumberedStep(1, "iPhoneの「設定」をひらく")
                 NumberedStep(2, "「アプリ」→「カレンダー」→「カレンダーアカウント」")
                 NumberedStep(3, "「アカウントを追加」で「Google」をえらんでログイン")
-                NumberedStep(4, "この画面で、出す場所をえらぶ")
+                NumberedStep(4, "この画面にもどって、上の「入れる」をえらぶ")
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -770,12 +768,6 @@ private struct ConnectGuide: View {
                     ConnectorCard()
                 }
             }
-        }
-        .alert("カレンダーが許可されていません", isPresented: $isDenied) {
-            Button("設定をひらく") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
-            Button("とじる", role: .cancel) {}
-        } message: {
-            Text("設定アプリで許可すると使えます。")
         }
     }
 }
