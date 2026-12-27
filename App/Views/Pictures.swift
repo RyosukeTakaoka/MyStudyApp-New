@@ -36,6 +36,47 @@ struct PictureCard<Picture: View>: View {
     }
 }
 
+/// 絵の下にスイッチが付いたカード。1つずつ別にオン・オフできることが、見て分かるようにする。
+struct SwitchCard<Picture: View>: View {
+    let title: String
+    let detail: String
+    let isOn: Bool
+    let action: () -> Void
+    @ViewBuilder var picture: Picture
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 12) {
+                picture
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.headline)
+                    Text(detail).font(.footnote).foregroundStyle(Palette.secondary)
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Palette.line.frame(height: 1)
+                HStack {
+                    Text(isOn ? "オン" : "オフ").font(.subheadline.weight(.semibold))
+                        .foregroundStyle(isOn ? Palette.actualText : Palette.secondary)
+                    Spacer()
+                    // 見た目だけ。カードのどこを押しても切りかわる。
+                    Toggle("", isOn: .constant(isOn)).labelsHidden().tint(Palette.actual).allowsHitTesting(false)
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .contentShape(.rect)
+            .card()
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title)、\(detail)")
+        .accessibilityValue(isOn ? "オン" : "オフ")
+        .accessibilityAddTraits([.isButton, .isToggle])
+        .accessibilityAction(.default, action)
+    }
+}
+
 /// 押さない絵。下に短い説明だけを出す。
 struct PictureNote<Picture: View>: View {
     let title: String

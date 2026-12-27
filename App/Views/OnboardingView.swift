@@ -112,7 +112,7 @@ struct OnboardingView: View {
         case .firstWords:
             PageLayout(title: "最初のひとこと", text: "つないだあとは、\(aiName)にこんなふうに頼みます。") { FirstWords { didCopyWords = true } }
         case .switches:
-            PageLayout(title: "使うものだけオン", text: "あとからいつでも変えられます。") { FeatureSwitches() }
+            PageLayout(title: "使うものだけオン", text: "両方オンにもできます。あとからいつでも変えられます。") { FeatureSwitches() }
         case .done:
             PageLayout(title: "設定が終わりました", text: "直したい所は、押すともどれます。あとから「設定」でも変えられます。") { SetupSummary { fix($0) } }
         }
@@ -310,20 +310,19 @@ struct FeatureSwitches: View {
         let settings = app.settings
         VStack(alignment: .leading, spacing: 12) {
             PicturePair {
-                PictureCard(title: "通知", detail: "予定の長さになったら知らせる", isChosen: settings.notificationsOn) {
+                SwitchCard(title: "通知", detail: "予定の長さになったら知らせる", isOn: settings.notificationsOn) {
                     Task { isDenied = await !app.setNotifications(!settings.notificationsOn) }
                 } picture: {
                     NoticePicture()
                 }
                 .accessibilityIdentifier("feature-notifications")
-                PictureCard(title: "ロック画面のタイマー", detail: "アプリをとじても見える", isChosen: settings.lockScreenTimerOn) {
+                SwitchCard(title: "ロック画面のタイマー", detail: "アプリをとじても見える", isOn: settings.lockScreenTimerOn) {
                     app.setLockScreenTimer(!settings.lockScreenTimerOn)
                 } picture: {
                     LockTimerPicture()
                 }
                 .accessibilityIdentifier("feature-lockScreen")
             }
-            Text("両方えらべます。もう一度押すと、オフになります。").font(.footnote).foregroundStyle(Palette.secondary)
             VStack(spacing: 0) {
                 if settings.notificationsOn {
                     row("始まる5分前の通知", "予定が始まる前にも知らせる", settings.remindBeforeOn) { app.setReminder(\.remindBeforeOn, $0) }

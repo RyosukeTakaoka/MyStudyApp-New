@@ -93,7 +93,7 @@ private struct AINoticeSettings: View {
                 }
                 .accessibilityIdentifier("aiLink")
                 SettingsLink("bell", "通知とロック画面", "予定が始まる時や、のびた時に知らせる", value: settings.notificationsOn ? "オン" : "オフ") {
-                    SettingsPage("通知とロック画面", "使うものをえらびます。") { FeatureSwitches() }
+                    SettingsPage("通知とロック画面", "1つずつオン・オフできます。両方オンにもできます。") { FeatureSwitches() }
                 }
                 .accessibilityIdentifier("noticeLink")
             }

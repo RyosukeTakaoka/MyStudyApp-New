@@ -656,6 +656,18 @@ final class MainFlowUITests: XCTestCase {
         XCTAssertFalse(next.isEnabled)
         skip.tap()
         XCTAssertTrue(app.staticTexts["使うものだけオン"].waitForExistence(timeout: 3))
+        // 通知とロック画面のタイマーは、両方オンにできる
+        let notice = app.descendants(matching: .any)["feature-notifications"].firstMatch
+        let lock = app.descendants(matching: .any)["feature-lockScreen"].firstMatch
+        snapshot("features1")
+        for card in [notice, lock] where card.value as? String == "オフ" { card.tap() }
+        // はじめての時だけ、iPhoneが通知の許可を聞く
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["許可"].firstMatch
+        if allow.waitForExistence(timeout: 3) { allow.tap() }
+        sleep(1)
+        XCTAssertEqual(notice.value as? String, "オン")
+        XCTAssertEqual(lock.value as? String, "オン")
+        snapshot("features2")
         skip.tap()
         XCTAssertTrue(app.staticTexts["設定が終わりました"].waitForExistence(timeout: 3))
         sleep(1)
@@ -824,8 +836,8 @@ final class MainFlowUITests: XCTestCase {
             for (id, name) in pages {
                 openRow(id, app); snapshot(name)
                 if id == "noticeLink" {
-                    XCTAssertTrue(app.buttons["feature-notifications"].exists)
-                    XCTAssertTrue(app.buttons["feature-lockScreen"].exists)
+                    XCTAssertTrue(app.descendants(matching: .any)["feature-notifications"].firstMatch.exists)
+                    XCTAssertTrue(app.descendants(matching: .any)["feature-lockScreen"].firstMatch.exists)
                 }
                 goBack(app)
             }
