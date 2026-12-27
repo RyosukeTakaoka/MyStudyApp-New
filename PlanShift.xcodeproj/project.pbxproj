@@ -191,6 +191,7 @@
 		DB8BB6EDE7557C8407E15D89 /* SyncEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncEngine.swift; sourceTree = "<group>"; };
 		E2D7300D8F00E75C4BFF5565 /* Services.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Services.swift; sourceTree = "<group>"; };
 		E7BB66A80D4AE28B3331EDF1 /* Connector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Connector.swift; sourceTree = "<group>"; };
+		E7CAB1A79E3BDDECDB0708F1 /* PlanShiftLive.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PlanShiftLive.entitlements; sourceTree = "<group>"; };
 		E92A5BE6F52217602A548E5B /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		E98EFEC31F986BF43A73D903 /* PlanRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanRow.swift; sourceTree = "<group>"; };
 		EA3CECD5BCE2D9C391E3A041 /* TodayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayView.swift; sourceTree = "<group>"; };
@@ -261,6 +262,7 @@
 			isa = PBXGroup;
 			children = (
 				A28C6524DEC47AB7E49389A6 /* Info.plist */,
+				E7CAB1A79E3BDDECDB0708F1 /* PlanShiftLive.entitlements */,
 				D799F1806F3B3501F2B9959B /* TimerLiveActivity.swift */,
 				43C00FC243FE4801DD83C120 /* Widgets.swift */,
 				0709E4188F0EFB7BD35EB772 /* WidgetViews.swift */,
@@ -712,6 +714,7 @@
 		8F2E9A9F70066382B6482E48 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = LiveActivity/PlanShiftLive.entitlements;
 				INFOPLIST_FILE = LiveActivity/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -720,6 +723,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.ryosuketakaoka.MyStudyApp.v2.Live;
 				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) WIDGETS";
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
@@ -857,6 +861,7 @@
 		FE9E4BD0C55BA76E8D1AFE5E /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = LiveActivity/PlanShiftLive.entitlements;
 				INFOPLIST_FILE = LiveActivity/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -865,6 +870,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.ryosuketakaoka.MyStudyApp.v2.Live;
 				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) WIDGETS";
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;

@@ -804,6 +804,88 @@ final class MainFlowUITests: XCTestCase {
         sleep(3)
         snapshot("lock")
         XCTAssertTrue(springboard.staticTexts["資料づくり"].firstMatch.exists)
+        // ロック画面のボタンも効く
+        let pause = springboard.buttons["一時停止"].firstMatch
+        XCTAssertTrue(pause.waitForExistence(timeout: 5), springboard.debugDescription)
+        pause.tap()
+        let resume = springboard.buttons["再開"].firstMatch
+        let isPaused = resume.waitForExistence(timeout: 10)
+        snapshot("lock-paused")
+        XCTAssertTrue(isPaused, springboard.debugDescription)
+    }
+
+    /// 本物のアプリで足した予定が、ホーム画面のウィジェットに出るまで。TEST_RUNNER_HOME_WIDGETS=1 を付けた時だけ動く。
+    /// ウィジェットはホーム画面に残る（アプリを消すと一緒に消える）。
+    func testWidgetsOnTheHomeScreen() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HOME_WIDGETS"] == "1")
+        let app = XCUIApplication()
+        let plan = "math\(Int.random(in: 100...999))"
+        app.launch()
+        let begin = app.buttons["welcomeNext"]
+        if begin.waitForExistence(timeout: 8) {
+            sleep(3)
+            for _ in 0..<3 { begin.tap(); usleep(700_000) }
+            app.buttons["ログインしないで使う"].tap()
+            skipSetup(app)
+        }
+        let morning = app.buttons["今日をはじめる"]
+        if morning.waitForExistence(timeout: 5) { morning.tap() }
+        let add = app.buttons["予定を追加"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        sleep(4)
+        add.tap()
+        let title = app.textFields["planTitle"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        title.tap()
+        title.typeText(plan)
+        app.buttons["保存"].tap()
+        sleep(3)
+        snapshot("app")
+        XCUIDevice.shared.press(.home)
+        sleep(2)
+
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        // 前に置いたものが残っている時は、置きなおさない
+        for name in ["今日の終わり", "今日の予定"] where !home.staticTexts["に終わります"].firstMatch.exists || name == "今日の予定" && !home.staticTexts[plan].firstMatch.exists {
+            home.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72)).press(forDuration: 2)
+            let edit = home.buttons["編集"].firstMatch
+            XCTAssertTrue(edit.waitForExistence(timeout: 5), home.debugDescription)
+            edit.tap()
+            let gallery = home.buttons["ウィジェットを追加"].firstMatch
+            XCTAssertTrue(gallery.waitForExistence(timeout: 5), home.debugDescription)
+            gallery.tap()
+            let search = home.searchFields.firstMatch
+            XCTAssertTrue(search.waitForExistence(timeout: 10), home.debugDescription)
+            search.tap()
+            search.typeText("MyStudyApp")
+            sleep(3)
+            snapshot("search")
+            let row = home.cells.matching(NSPredicate(format: "label CONTAINS 'MyStudyApp'")).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 5), home.debugDescription)
+            row.tap()
+            sleep(3)
+            for _ in 0..<12 where !home.staticTexts[name].firstMatch.isHittable { home.swipeLeft(); sleep(1) }
+            snapshot("gallery-\(name)")
+            home.buttons.matching(NSPredicate(format: "label CONTAINS 'ウィジェットを追加'")).firstMatch.tap()
+            sleep(3)
+            XCUIDevice.shared.press(.home)
+            sleep(2)
+        }
+        snapshot("home")
+        XCTAssertTrue(home.staticTexts[plan].firstMatch.exists, home.debugDescription)
+
+        // アプリを終わらせてから、ウィジェットの丸を押しても、アプリに伝わる
+        app.terminate()
+        sleep(2)
+        home.buttons["\(plan)を終わりにする"].firstMatch.tap()
+        let undo = home.buttons["\(plan)をまだにもどす"].firstMatch
+        let isDone = undo.waitForExistence(timeout: 20)
+        snapshot("home-done")
+        XCTAssertTrue(isDone)
+        app.launch()
+        let done = app.buttons["done-\(plan)"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 10))
+        XCTAssertTrue(done.isSelected)
     }
 
     /// 見た目を確かめるための撮影

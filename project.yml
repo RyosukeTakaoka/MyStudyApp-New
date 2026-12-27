@@ -33,8 +33,8 @@ targets:
       path: App/PlanShift.entitlements
       properties:
         com.apple.developer.applesignin: [Default]
-        # ウィジェットを入れる時は、次の行を使う（README の「ウィジェット」）
-        # com.apple.security.application-groups: [group.com.ryosuketakaoka.MyStudyApp.v2]
+        # アプリの予定をウィジェットに渡す置き場（README の「ウィジェット」）
+        com.apple.security.application-groups: [group.com.ryosuketakaoka.MyStudyApp.v2]
     info:
       path: App/Info.plist
       properties:
@@ -61,12 +61,11 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.ryosuketakaoka.MyStudyApp.v2.Live
-    # ウィジェットを入れる時は、次の5行を使う（1行目は、上の base の中に入る）
-    #     SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) WIDGETS
-    # entitlements:
-    #   path: LiveActivity/PlanShiftLive.entitlements
-    #   properties:
-    #     com.apple.security.application-groups: [group.com.ryosuketakaoka.MyStudyApp.v2]
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) WIDGETS
+    entitlements:
+      path: LiveActivity/PlanShiftLive.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.ryosuketakaoka.MyStudyApp.v2]
     info:
       path: LiveActivity/Info.plist
       properties:

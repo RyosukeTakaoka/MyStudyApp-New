@@ -72,11 +72,6 @@ AI → `supabase/functions/mcp`（専用URLの受付・MCPサーバー） → �
 ## ウィジェット
 今日の終わり・いま・今日の予定・タイマー・今週の予定と実際・今週のタスクの6つ。中身は `LiveActivity/Widgets.swift`、見た目は `LiveActivity/WidgetViews.swift`。
 
-**いまの版ではオフにしてある。** App Group を Apple の開発者アカウントに登録していないため。オンにする手順:
-
-1. `project.yml` の「ウィジェットを入れる時は」と書いてある2か所の `#` を外して、`xcodegen generate`
-2. Xcode で `PlanShift.xcodeproj` を開き、PlanShift と PlanShiftLive の Signing & Capabilities で赤いエラーが消えるのを待つ（ここで App Group が登録される）
-
 - アプリが予定を App Group `group.com.ryosuketakaoka.MyStudyApp.v2` に書き、ウィジェットがそれを読む（`Shared/WidgetData.swift`）
 - App Group は、アプリとウィジェットで同じ名前にする。変える時は、`project.yml` の2か所と `WidgetData.swift` を直して `xcodegen generate`
 
@@ -88,6 +83,8 @@ Xcode で Product > Test を押す。画面の操作のテストをえらんで�
 - AIの受付 … `TEST_RUNNER_LIVE_CONNECTOR=1`（`ConnectorTests` など）。`Tools/connector-e2e.mjs` でも確かめられる
 - 同期 … `TEST_RUNNER_SYNC_TOKEN=テスト用アカウントの鍵（refresh token）`（`SyncAndRepeatTests`）。
   最後にそのアカウントを消すので、自分のアカウントの鍵は使わない。鍵はファイルに書かない
+
+ホーム画面にウィジェットを本当に置くテストは、`TEST_RUNNER_HOME_WIDGETS=1` を付けた時だけ動く（`testWidgetsOnTheHomeScreen`）。
 
 ## App Store に出す前に
 - プライバシーポリシーを、だれでも見られるURLで公開する。文は `docs/privacy.md` と、アプリの中のページ（`App/Views/PrivacyView.swift`）の2か所にあるので、直す時は両方
