@@ -681,6 +681,11 @@ final class MainFlowUITests: XCTestCase {
         XCTAssertEqual(notice.value as? String, "オン")
         XCTAssertEqual(lock.value as? String, "オン")
         snapshot("features2")
+        // 通知をオンにすると、アプリからのひとことが3つともオンで出る
+        for kind in ["morning", "week", "evening"] { XCTAssertEqual(app.switches["voice-\(kind)"].firstMatch.value as? String, "1", kind) }
+        app.swipeUp()
+        sleep(1)
+        snapshot("features3")
         skip.tap()
         XCTAssertTrue(app.staticTexts["設定が終わりました"].waitForExistence(timeout: 3))
         sleep(1)
@@ -825,6 +830,69 @@ final class MainFlowUITests: XCTestCase {
         let isPaused = resume.waitForExistence(timeout: 10)
         snapshot("lock-paused")
         XCTAssertTrue(isPaused, springboard.debugDescription)
+    }
+
+    /// 夜のひとことが本当に届いて、押すと1日のまとめが開くまで。TEST_RUNNER_VOICES=1 を付けた時だけ動く（2〜3分待つ）。
+    func testTheEveningVoiceArrivesAndOpensTheSummary() throws { try receiveVoice("eveningMinutes") }
+
+    /// 朝のひとことが届いて、押すと「今日」が開くまで
+    func testTheMorningVoiceArrivesAndOpensToday() throws { try receiveVoice("morningMinutes") }
+
+    private func receiveVoice(_ key: String) throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["VOICES"] == "1")
+        let isMorning = key == "morningMinutes"
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let app = XCUIApplication()
+        app.launch()
+        let begin = app.buttons["welcomeNext"]
+        if begin.waitForExistence(timeout: 8) {
+            sleep(3)
+            for _ in 0..<3 { begin.tap(); usleep(700_000) }
+            app.buttons["ログインしないで使う"].tap()
+            skipSetup(app)
+        }
+        let morning = app.buttons["今日をはじめる"]
+        if morning.waitForExistence(timeout: 5) { morning.tap() }
+        let add = app.buttons["予定を追加"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        sleep(4)
+        add.tap()
+        let title = app.textFields["planTitle"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        title.tap()
+        title.typeText("math")
+        app.buttons["保存"].tap()
+        sleep(2)
+        openTab("設定", app)
+        openRow("aiNoticeLink", app)
+        openRow("noticeLink", app)
+        let notice = app.descendants(matching: .any)["feature-notifications"].firstMatch
+        if notice.value as? String == "オフ" { press(notice) }
+        let allow = home.buttons["許可"].firstMatch
+        if allow.waitForExistence(timeout: 3) { allow.tap() }
+        sleep(2)
+        XCTAssertEqual(notice.value as? String, "オン")
+        snapshot("voiceSettings")
+        app.terminate()
+
+        // 時刻を2分後にして開き、予約ができたら、アプリを完全に閉じて待つ
+        let now = Calendar.current.dateComponents([.hour, .minute], from: .now)
+        app.launchArguments = ["-\(key)", "\(now.hour! * 60 + now.minute! + 2)"]
+        app.launch()
+        sleep(8)
+        app.terminate()
+        let banner = home.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS '今日の予定は' OR label CONTAINS '今日はどうでしたか' OR label CONTAINS 'できました' OR label CONTAINS 'に終わります、' OR label CONTAINS '最初は' OR label CONTAINS 'いまの予定が見られます'")).firstMatch
+        XCTAssertTrue(banner.waitForExistence(timeout: 150))
+        snapshot("voiceBanner")
+        banner.tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
+        sleep(6)
+        snapshot("voiceOpened")
+        if isMorning {
+            XCTAssertTrue(app.buttons["予定を追加"].firstMatch.exists, app.debugDescription)
+        } else {
+            XCTAssertTrue(app.staticTexts["1日のまとめ"].firstMatch.exists, app.debugDescription)
+        }
     }
 
     /// 本物のアプリで足した予定が、ホーム画面のウィジェットに出るまで。TEST_RUNNER_HOME_WIDGETS=1 を付けた時だけ動く。

@@ -299,6 +299,48 @@ struct AIChoiceList: View {
     }
 }
 
+/// アプリからのひとこと。1つずつオン・オフと、時刻をえらべる。
+private struct VoiceSettings: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("アプリからのひとこと").font(.headline).padding(.top, 8).accessibilityAddTraits(.isHeader)
+            VStack(spacing: 0) {
+                ForEach(VoiceKind.allCases) { kind in
+                    row(kind)
+                    if kind != VoiceKind.allCases.last { Palette.line.frame(height: 1) }
+                }
+            }
+            .card()
+            Text("ひとことは、1日に2回までです。3つ重なる日は、夜をお休みします。").font(.footnote).foregroundStyle(Palette.secondary)
+        }
+    }
+
+    private func row(_ kind: VoiceKind) -> some View {
+        let isOn = app.settings.voiceOn.contains(kind)
+        return VStack(alignment: .leading, spacing: 4) {
+            Toggle(kind.title, isOn: Binding(get: { isOn }, set: { app.setVoice(kind, $0) }))
+                .tint(Palette.actual)
+                .accessibilityIdentifier("voice-\(kind.rawValue)")
+            HStack(alignment: .center, spacing: 8) {
+                Text(kind.example).font(.footnote).foregroundStyle(Palette.secondary)
+                Spacer(minLength: 0)
+                if isOn {
+                    DatePicker("\(kind.title)の時刻", selection: Binding(
+                        get: { Cal.time(app.settings[kind], on: AppClock.now) },
+                        set: { app.setVoice(kind, minutes: Cal.minutes(of: $0)) }
+                    ), displayedComponents: .hourAndMinute)
+                    .labelsHidden()
+                    .accessibilityIdentifier("voiceTime-\(kind.rawValue)")
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+}
+
 /// 通知とロック画面のタイマーは絵からえらび、細かいことは下のスイッチで決める。
 struct FeatureSwitches: View {
     @Environment(AppModel.self) private var app
@@ -310,7 +352,7 @@ struct FeatureSwitches: View {
         let settings = app.settings
         VStack(alignment: .leading, spacing: 12) {
             PicturePair {
-                SwitchCard(title: "通知", detail: "予定の長さになったら知らせる", isOn: settings.notificationsOn) {
+                SwitchCard(title: "通知", detail: "朝と夜のひとことや、予定の時間を知らせる", isOn: settings.notificationsOn) {
                     Task { isDenied = await !app.setNotifications(!settings.notificationsOn) }
                 } picture: {
                     NoticePicture()
@@ -323,6 +365,7 @@ struct FeatureSwitches: View {
                 }
                 .accessibilityIdentifier("feature-lockScreen")
             }
+            if settings.notificationsOn { VoiceSettings() }
             VStack(spacing: 0) {
                 if settings.notificationsOn {
                     row("始まる5分前の通知", "予定が始まる前にも知らせる", settings.remindBeforeOn) { app.setReminder(\.remindBeforeOn, $0) }

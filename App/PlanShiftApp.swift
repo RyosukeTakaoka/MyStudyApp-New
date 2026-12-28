@@ -1,9 +1,13 @@
 import EventKit
 import SwiftUI
+import UserNotifications
 
 @main
 struct PlanShiftApp: App {
     private let app = AppModel.main
+
+    // 閉じている時に通知が押されても受け取れるように、起動のいちばん初めに決めておく
+    init() { UNUserNotificationCenter.current().delegate = NoticeTap.shared }
 
     var body: some Scene {
         WindowGroup {

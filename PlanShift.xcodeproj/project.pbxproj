@@ -12,6 +12,7 @@
 		07FA7BE786937E81FE1312D7 /* CalendarChoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 374A035475DD9F47ACF850AC /* CalendarChoice.swift */; };
 		0CDBEC059895C9C059CD2E74 /* LogoReveal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25B5BE7363BE8E0764E1A5DE /* LogoReveal.swift */; };
 		0DC5796594ECCDD09B611A5D /* LabelViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7769E94B80600AE85656791 /* LabelViews.swift */; };
+		0F7DC62EDD56E9818A5465A4 /* VoiceNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4E21A2AFA7560B6FFE5B943 /* VoiceNotice.swift */; };
 		1139006A54619603844A5357 /* TodayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA3CECD5BCE2D9C391E3A041 /* TodayView.swift */; };
 		15D0D1EB36C72DB36C3606D5 /* Appearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2127467138893D511B25C16F /* Appearance.swift */; };
 		17373C3E8E8E3B3B3AD69E62 /* WeekReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09BD3C9AF50C7CD1F62AAB6E /* WeekReview.swift */; };
@@ -199,6 +200,7 @@
 		EF944E334060E319A035E754 /* TimelineZoom.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineZoom.swift; sourceTree = "<group>"; };
 		F34DB5E72BE84D067A92E452 /* Pictures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pictures.swift; sourceTree = "<group>"; };
 		F399174BEBD3905C736536A7 /* ScheduleStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleStore.swift; sourceTree = "<group>"; };
+		F4E21A2AFA7560B6FFE5B943 /* VoiceNotice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceNotice.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -328,6 +330,7 @@
 				E2D7300D8F00E75C4BFF5565 /* Services.swift */,
 				DB8BB6EDE7557C8407E15D89 /* SyncEngine.swift */,
 				82AFA525AD8434C1D85372B5 /* SyncRecords.swift */,
+				F4E21A2AFA7560B6FFE5B943 /* VoiceNotice.swift */,
 				70C6EAD2B51AC90D0382CD6A /* WidgetBridge.swift */,
 				36F0A510DF1C28F2F7696017 /* WidgetGallery.swift */,
 			);
@@ -539,6 +542,7 @@
 				4267EDD95A2A8D02A50346F3 /* TimerCommand.swift in Sources */,
 				8FC0D0E68DB5108B1F581AEC /* TimerScreen.swift in Sources */,
 				1139006A54619603844A5357 /* TodayView.swift in Sources */,
+				0F7DC62EDD56E9818A5465A4 /* VoiceNotice.swift in Sources */,
 				17373C3E8E8E3B3B3AD69E62 /* WeekReview.swift in Sources */,
 				181298BC64EEEE84DD1C0033 /* WelcomeView.swift in Sources */,
 				B4009D4B831F3FF8B4B80EA4 /* WidgetBridge.swift in Sources */,

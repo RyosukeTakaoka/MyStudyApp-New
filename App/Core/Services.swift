@@ -30,6 +30,13 @@ final class AppSettings {
     var remindBeforeOn: Bool { didSet { defaults.set(remindBeforeOn, forKey: "remindBeforeOn") } }
     /// 予定から10分ずれた時の知らせ
     var remindLateOn: Bool { didSet { defaults.set(remindLateOn, forKey: "remindLateOn") } }
+    /// アプリからのひとこと（通知がオンの時だけ届く）。時刻は0時からの分。
+    var voiceOn: Set<VoiceKind> { didSet { defaults.set(voiceOn.map(\.rawValue).sorted(), forKey: "voiceOn") } }
+    var morningMinutes: Int { didSet { defaults.set(morningMinutes, forKey: "morningMinutes") } }
+    var weekMinutes: Int { didSet { defaults.set(weekMinutes, forKey: "weekMinutes") } }
+    var eveningMinutes: Int { didSet { defaults.set(eveningMinutes, forKey: "eveningMinutes") } }
+    /// 週のタスクの知らせを予約した時刻。届いた日は、夜の知らせを休むために使う。
+    var weekNotices: [Date] { didSet { defaults.set(weekNotices, forKey: "weekNotices") } }
     /// 日の画面の、1時間の高さ。2本の指で変える。
     var hourHeight: Double { didSet { defaults.set(hourHeight, forKey: "hourHeight") } }
     /// 画面の動きを少なくする
@@ -61,6 +68,11 @@ final class AppSettings {
         weekendFocusMinutes = defaults.object(forKey: "weekendFocusMinutes") as? Int ?? 8 * 60
         remindBeforeOn = defaults.bool(forKey: "remindBeforeOn")
         remindLateOn = defaults.bool(forKey: "remindLateOn")
+        voiceOn = defaults.stringArray(forKey: "voiceOn").map { Set($0.compactMap(VoiceKind.init)) } ?? Self.allVoices
+        morningMinutes = defaults.object(forKey: "morningMinutes") == nil ? Self.morning : defaults.integer(forKey: "morningMinutes")
+        weekMinutes = defaults.object(forKey: "weekMinutes") == nil ? Self.week : defaults.integer(forKey: "weekMinutes")
+        eveningMinutes = defaults.object(forKey: "eveningMinutes") == nil ? Self.evening : defaults.integer(forKey: "eveningMinutes")
+        weekNotices = defaults.array(forKey: "weekNotices") as? [Date] ?? []
         reducesMotion = defaults.bool(forKey: "reducesMotion")
         hourHeight = defaults.object(forKey: "hourHeight") as? Double ?? 120
         sharesWithAI = defaults.bool(forKey: "sharesWithAI")
@@ -80,6 +92,27 @@ final class AppSettings {
         lastWrapDay = defaults.object(forKey: "lastWrapDay") as? Date
         localTimers = Set((defaults.stringArray(forKey: "localTimers") ?? []).compactMap(UUID.init))
         oldActiveBlockID = defaults.string(forKey: "activeBlockID").flatMap(UUID.init)
+    }
+
+    private static let allVoices = Set(VoiceKind.allCases)
+    private static let morning = 8 * 60, week = 17 * 60, evening = 21 * 60 + 30
+
+    /// ひとことの時刻
+    subscript(voice: VoiceKind) -> Int {
+        get {
+            switch voice {
+            case .morning: morningMinutes
+            case .week: weekMinutes
+            case .evening: eveningMinutes
+            }
+        }
+        set {
+            switch voice {
+            case .morning: morningMinutes = newValue
+            case .week: weekMinutes = newValue
+            case .evening: eveningMinutes = newValue
+            }
+        }
     }
 
     /// 夜中の 0:30 などは、次の日の時刻として数える（朝5時まで）
@@ -117,6 +150,11 @@ final class AppSettings {
         weekendFocusMinutes = 8 * 60
         remindBeforeOn = false
         remindLateOn = false
+        voiceOn = Self.allVoices
+        morningMinutes = Self.morning
+        weekMinutes = Self.week
+        eveningMinutes = Self.evening
+        weekNotices = []
         reducesMotion = false
         hourHeight = 120
         sharesWithAI = false
@@ -204,9 +242,9 @@ enum NotificationService {
 
     static func cancelEverything() { center.removeAllPendingNotificationRequests() }
 
-    /// 予定の知らせを、まとめて入れ直す
+    /// 予定の知らせと、アプリからのひとことを、まとめて入れ直す
     static func replacePlanReminders(_ reminders: [Reminder]) async {
-        let old = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(planPrefix) }
+        let old = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(planPrefix) || $0.hasPrefix(VoiceNotice.prefix) }
         center.removePendingNotificationRequests(withIdentifiers: old)
         for reminder in reminders { add(reminder.id, after: reminder.date.timeIntervalSince(AppClock.now), title: reminder.title, body: reminder.body) }
     }

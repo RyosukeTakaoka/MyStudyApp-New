@@ -21,8 +21,8 @@ enum ReminderPlan {
     static let lateness: TimeInterval = 10 * 60
 
     /// `focus` は、食事や移動などをのぞいた予定の番号。ずれた時の知らせは、これにだけ出す。
-    /// iPhoneが1つのアプリに許す予約は64件までなので、早い順に `limit` 件にする。
-    static func make(_ blocks: [PlanBlock], focus: Set<UUID>, options: Options, now: Date, limit: Int = 50) -> [Reminder] {
+    /// iPhoneが1つのアプリに許す予約は64件まで。ひとこと（1週間で14件まで）とタイマーの分を残して、早い順に `limit` 件にする。
+    static func make(_ blocks: [PlanBlock], focus: Set<UUID>, options: Options, now: Date, limit: Int = 40) -> [Reminder] {
         var reminders: [Reminder] = []
         for block in blocks where !block.isTimeless && !block.isDone && block.deletedAt == nil {
             if options.before, block.isPending {

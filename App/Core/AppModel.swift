@@ -343,14 +343,44 @@ final class AppModel {
 
     // MARK: 変わったあとにすること
 
-    /// 今日と明日の予定について、5分前と、10分ずれた時に知らせる
+    /// 今日と明日の予定について、5分前と、10分ずれた時に知らせる。アプリからのひとことは1週間先まで。
     func refreshReminders() async {
         guard !isDemo else { return }
         let now = AppClock.now
         let today = Cal.startOfDay(now)
         let options = ReminderPlan.Options(before: settings.notificationsOn && settings.remindBeforeOn, late: settings.notificationsOn && settings.remindLateOn)
         let blocks = options.before || options.late ? store.blocks(from: today, to: Cal.adding(days: 2, to: today)) : []
-        await NotificationService.replacePlanReminders(ReminderPlan.make(blocks, focus: Set(store.focus(blocks).map(\.id)), options: options, now: now))
+        let plans = ReminderPlan.make(blocks, focus: Set(store.focus(blocks).map(\.id)), options: options, now: now)
+        await NotificationService.replacePlanReminders(plans + voices(now: now))
+    }
+
+    private func voices(now: Date) -> [Reminder] {
+        guard settings.notificationsOn, settings.didOnboard, !settings.voiceOn.isEmpty else {
+            settings.weekNotices = settings.weekNotices.filter { $0 <= now && Cal.isSameDay($0, now) }
+            return []
+        }
+        let sent = settings.weekNotices.filter { $0 <= now && Cal.isSameDay($0, now) }
+        let times = Dictionary(uniqueKeysWithValues: settings.voiceOn.map { ($0, settings[$0]) })
+        let days = (0..<VoiceNotice.days).map { Cal.adding(days: $0, to: Cal.startOfDay(now)) }.map { day in
+            VoiceNotice.Day(day: day, flow: flow(on: day), focus: store.focus(store.blocks(on: day)).filter { !store.isNightSleep($0) },
+                            goals: store.goals(in: Cal.mondayWeekStart(day)).map { .init(title: $0.title, count: $0.count, filled: store.filled($0)) })
+        }
+        let made = VoiceNotice.make(days, times: times, weekSentToday: !sent.isEmpty, now: now)
+        settings.weekNotices = sent + made.filter { VoiceNotice.kind(of: $0.id) == .week }.map(\.date)
+        return made
+    }
+
+    /// 押された通知。開いた時の動きが終わってから、その画面へ進む。
+    @ObservationIgnored private var tappedNotice: VoiceKind?
+
+    func open(_ notice: VoiceKind) {
+        guard sample == nil else { return }
+        tappedNotice = notice
+        // まだ前に出ていない時は、出た時に showWelcomeIfNeeded が続きをする
+        guard UIApplication.shared.applicationState == .active else { return }
+        showWelcomeIfNeeded()
+        // 予定を書いている途中などに押された時は、画面を動かさない
+        if isRevealFinished { tappedNotice = nil }
     }
 
     /// 予定や記録が変わったあとに、アプリの外にあるもの（知らせ・ウィジェット・ほかの端末・AI）をそろえる。
@@ -437,6 +467,22 @@ final class AppModel {
             isShowingGuide = true
             return
         }
+        if let notice = tappedNotice {
+            tappedNotice = nil
+            switch notice {
+            case .morning:
+                tab = .today
+                todayDay = Cal.startOfDay(AppClock.now)
+            case .week:
+                reviewMode = .task
+                tab = .review
+                return
+            case .evening:
+                tab = .today
+                summary = SummaryTarget(day: Cal.startOfDay(AppClock.now))
+                return
+            }
+        }
         // 先にまとめを出してから「見た」にする。「今日」の動きが、その間に始まらないようにするため。
         if let day = morningDay { summary = SummaryTarget(day: day, isMorning: true) }
         settings.lastMorningDay = MorningSummary.logicalDay(AppClock.now)
@@ -510,6 +556,16 @@ final class AppModel {
 
     func setReminder(_ option: ReferenceWritableKeyPath<AppSettings, Bool>, _ on: Bool) {
         settings[keyPath: option] = on
+        Task { await refreshReminders() }
+    }
+
+    func setVoice(_ kind: VoiceKind, _ on: Bool) {
+        if on { settings.voiceOn.insert(kind) } else { settings.voiceOn.remove(kind) }
+        Task { await refreshReminders() }
+    }
+
+    func setVoice(_ kind: VoiceKind, minutes: Int) {
+        settings[kind] = minutes
         Task { await refreshReminders() }
     }
 

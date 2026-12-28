@@ -217,6 +217,81 @@ final class SyncAndRepeatTests: XCTestCase {
         XCTAssertFalse(ReminderPlan.make(all, focus: [study.id], options: .init(), now: at(9)).contains { $0.id.hasPrefix("plan-late") })
     }
 
+    // MARK: アプリからのひとこと
+
+    private let voiceTimes: [VoiceKind: Int] = [.morning: 480, .week: 1020, .evening: 1290]
+
+    private func voiceDay(_ store: ScheduleStore, _ index: Int = 0, goals: [VoiceNotice.Goal] = []) -> VoiceNotice.Day {
+        let day = Cal.adding(days: index, to: monday)
+        let blocks = store.blocks(on: day)
+        return .init(day: day, flow: blocks.timed, focus: store.focus(blocks), goals: goals)
+    }
+
+    func testTheMorningVoiceTellsTheEndOfTheDay() {
+        let store = ScheduleStore(inMemory: true)
+        _ = store.add(title: "英語の勉強", start: at(9), end: at(10))
+        _ = store.add(title: "資料づくり", start: at(21), end: at(22, 5))
+        let made = VoiceNotice.make([voiceDay(store)], times: [.morning: 480], weekSentToday: false, now: at(6))
+        XCTAssertEqual(made.map(\.title), ["今日は22:05に終わります"])
+        XCTAssertEqual(made.first?.body, "最初は9:00の「英語の勉強」です。")
+        XCTAssertEqual(made.first?.date, at(8))
+        // 時刻をすぎていたら、もう出さない
+        XCTAssertTrue(VoiceNotice.make([voiceDay(store)], times: [.morning: 480], weekSentToday: false, now: at(8, 1)).isEmpty)
+    }
+
+    func testTheMorningVoiceStopsWhenTheAppIsNotUsed() {
+        let store = ScheduleStore(inMemory: true)
+        let days = (0..<VoiceNotice.days).map { voiceDay(store, $0) }
+        let made = VoiceNotice.make(days, times: voiceTimes, weekSentToday: false, now: at(6))
+        XCTAssertEqual(made.map(\.title), Array(repeating: "今日の予定がまだありません", count: 4))
+    }
+
+    func testTheWeekVoiceComesOnlyWhenTodayIsNeeded() {
+        let store = ScheduleStore(inMemory: true)
+        func titles(_ day: Int, _ filled: Int) -> [String] {
+            let goal = VoiceNotice.Goal(title: "英単語", count: 5, filled: filled)
+            return VoiceNotice.make([voiceDay(store, day, goals: [goal])], times: [.week: 1020], weekSentToday: false, now: at(6)).map { $0.title + "/" + $0.body }
+        }
+        XCTAssertEqual(titles(0, 0), [])
+        XCTAssertEqual(titles(4, 3), [])
+        XCTAssertEqual(titles(5, 3), ["英単語、今週あと2回です/今日やると間に合います。"])
+        XCTAssertEqual(titles(6, 4), ["英単語、今週あと1回です/今日やると、今週の5回がそろいます。"])
+        XCTAssertEqual(titles(6, 2), ["英単語、今週あと3回です/今日、1回だけやっておきませんか？"])
+        XCTAssertEqual(titles(6, 5), [])
+    }
+
+    func testTheEveningVoiceCountsWhatWasDone() {
+        let store = ScheduleStore(inMemory: true)
+        let first = store.add(title: "英語の勉強", start: at(9), end: at(10))
+        let second = store.add(title: "資料づくり", start: at(13), end: at(14))
+        _ = store.add(title: "ランチ", start: at(12), end: at(13))
+        func text() -> String? {
+            VoiceNotice.make([voiceDay(store)], times: [.evening: 1290], weekSentToday: false, now: at(20)).first.map { $0.title + "/" + $0.body }
+        }
+        XCTAssertEqual(text(), "今日はどうでしたか？/予定が2つありました。できたものに、しるしを付けましょう。")
+        store.markDone(first)
+        XCTAssertEqual(text(), "今日は2つのうち1つできました/残りの「資料づくり」は、次の日にまわせます。")
+        store.markDone(second)
+        XCTAssertEqual(text(), "今日の予定は、ぜんぶできました/おつかれさまでした。1日のまとめが見られます。")
+        let late = store.add(title: "英語の勉強", start: at(21), end: at(22, 5))
+        XCTAssertEqual(text(), "今日の予定は、あと1つです/「英語の勉強」は22:05までです。")
+        store.delete(late)
+    }
+
+    func testVoicesComeAtMostTwiceADay() {
+        let store = ScheduleStore(inMemory: true)
+        for index in 0..<7 { _ = store.add(title: "英語の勉強", start: Cal.adding(days: index, to: at(9)), end: Cal.adding(days: index, to: at(10))) }
+        let goal = VoiceNotice.Goal(title: "英単語", count: 5, filled: 1)
+        let days = (0..<7).map { voiceDay(store, $0, goals: [goal]) }
+        let made = VoiceNotice.make(days, times: voiceTimes, weekSentToday: false, now: at(6))
+        for index in 0..<7 {
+            let kinds = made.filter { Cal.isSameDay($0.date, days[index].day) }.map { VoiceNotice.kind(of: $0.id) }
+            XCTAssertEqual(kinds, index < 3 ? [.morning, .evening] : [.morning, .week])
+        }
+        // 週のタスクが届いたあとに終わらせても、その日の夜は休む
+        XCTAssertTrue(VoiceNotice.make([voiceDay(store)], times: voiceTimes, weekSentToday: true, now: at(18)).isEmpty)
+    }
+
     // MARK: 時刻なしの予定・ウィジェット・AIに見せる写し
 
     func testAIPlansWithoutATimeBecomeTasks() {
